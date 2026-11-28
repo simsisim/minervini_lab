@@ -15,7 +15,9 @@ import streamlit as st
 
 import config
 from sepa import explore as ex
+from sepa import data as sdata
 from sepa import filters as flt
+from sepa import tradingview as tv
 
 st.set_page_config(page_title='Minervini lab', layout='wide')
 
@@ -78,6 +80,54 @@ def table(df: pd.DataFrame, key: str, margin_cols=(), fmt=None, height=None):
 def num_fmt(cols, digits=1):
     return {c: f'{{:.{digits}f}}' for c in cols}
 
+
+
+@st.cache_data
+def _universe_size():
+    return len(sdata.load_universe())
+
+
+def how_built(title: str, lines: list):
+    """Collapsed info box, one grey italic line per rule (as in dashboard-screener)."""
+    with st.expander(title):
+        for line in lines:
+            st.markdown(f'<div style="color:gray;font-style:italic;'
+                        f'margin-bottom:0.4rem">{line}</div>', unsafe_allow_html=True)
+
+
+def export_row(tickers, name: str, key: str):
+    """Download buttons for a ticker list: TradingView .txt (flat / by
+    industry / by sector) and CSV. Rows come from `run` (exchange, sector,
+    industry and every computed column)."""
+    rows = run.loc[[t for t in tickers if t in run.index]]
+    if rows.empty:
+        return
+    slug = ''.join(ch if ch.isalnum() else '_' for ch in name).strip('_').lower()
+    base = f'minervini_{slug}_{date}'
+    title = f'{name} — {date}'
+    c = st.columns(4)
+    c[0].download_button('⭳ TradingView .txt', tv.watchlist(rows, title).encode(),
+                         file_name=f'{base}.txt', mime='text/plain', key=f'{key}_tv',
+                         help=TV_HELP, use_container_width=True)
+    c[1].download_button('⭳ TradingView .txt (by industry)',
+                         tv.by_group(rows, 'industry').encode(),
+                         file_name=f'{base}_by_industry.txt', mime='text/plain',
+                         key=f'{key}_tvi', help=TV_GROUP_HELP, use_container_width=True)
+    c[2].download_button('⭳ TradingView .txt (by sector)',
+                         tv.by_group(rows, 'sector').encode(),
+                         file_name=f'{base}_by_sector.txt', mime='text/plain',
+                         key=f'{key}_tvs', help=TV_GROUP_HELP, use_container_width=True)
+    c[3].download_button('Download CSV', rows.round(3).to_csv().encode(),
+                         file_name=f'{base}.csv', key=f'{key}_csv', use_container_width=True)
+    if len(rows) > tv.TV_LIMIT:
+        st.caption(f'⚠ {len(rows)} names — TradingView imports at most {tv.TV_LIMIT} '
+                   'per list; split the file or narrow the filters.')
+
+
+TV_HELP = ('EXCHANGE:SYMBOL, comma-separated, with a ###title line — '
+           'paste-ready for TradingView “Upload list…” (max 1000 names).')
+TV_GROUP_HELP = ('EXCHANGE:SYMBOL with one ###section per industry / sector, '
+                 'largest first — paste-ready for TradingView “Upload list…”.')
 
 # --------------------------------------------------------------- sidebar ----
 runs = _runs()
@@ -209,7 +259,88 @@ if mask is not None and mask.index.max() < pd.Timestamp(date):
     st.info(f'History file ends {mask.index.max():%Y-%m-%d}, before {date} — '
             f'history-based views stop there. Re-run `run_qualifier.py --as-of {date}`.')
 
+
+
+def how_it_works(view: str):
+    p = config.PROFILES[profile]
+    n_univ = _universe_size()
+    st_counts = run['status'].value_counts()
+    universe = (f'<b>Universe</b> — <code>tradingview_universe.csv</code> from downloadData_v1, '
+                f'<b>no pre-filter</b> (no market-cap, price or volume cut): {n_univ} tickers; '
+                f'{n_univ - len(run)} have no daily price file → {len(run)} screened. On {date}: '
+                f'{st_counts.get("ok", 0)} with full history, '
+                f'{st_counts.get("short_history", 0)} too short (&lt; {config.BARS_52W} bars — the '
+                f'52-week and RS criteria cannot be computed), {st_counts.get("stale", 0)} without a '
+                f'bar that day (left out of the template <i>and</i> of the RS ranking)')
+    rules = '; '.join(f'{k}. {v}' for k, v in clab.items())
+    rs = ('<b>RS</b> — IBD-style: 0.4×3-month + 0.2×6-month + 0.2×9-month + 0.2×12-month '
+          'return, ranked 0–100 across every ticker with a bar that day')
+    filters = ('<b>Filters panel</b> — ANDed on top (same options as dashboard-screener’s '
+               'Screener grid). A blank value never passes an active filter')
+    export = ('<b>Export</b> — TradingView .txt = EXCHANGE:SYMBOL, comma-separated, ready for '
+              '“Upload list…” (max 1000 names); “by industry / sector” adds one ###section per '
+              'group. CSV = every column of the run for those tickers')
+    data_src = (f'<b>Data</b> — <code>results/{date}/qualifier_{profile}.csv</code>, written by '
+                f'<code>run_qualifier.py --as-of {date}</code>. Re-run it to refresh')
+    texts = {
+        'Qualified': ('ℹ️ How the Qualified list is built', [
+            universe,
+            f'<b>Trend Template</b>, profile <b>{profile}</b> — all {p["min_pass"]} must pass: {rules}',
+            rs,
+            '<b>Margins</b> — distance from each threshold in % (RS: points). Green = passes with '
+            'room; a value near 0 = only just passes and may drop out on a small move',
+            '<b>days / since</b> — how many bars in a row the ticker has passed all 8, counted on '
+            'its own bars up to this date',
+            filters, export, data_src]),
+        'Near misses': ('ℹ️ How Near misses are built', [
+            universe,
+            f'<b>Near miss</b> — full history and exactly {p["min_pass"] - 1} of {p["min_pass"]} '
+            f'criteria passing: {rules}',
+            '<b>missing by</b> — the failing criterion’s margin (negative = how far it is from '
+            'passing). Sorted closest first: the top rows need the smallest move to qualify',
+            'The line above the table counts which criterion blocks them most often',
+            filters, export, data_src]),
+        'New / dropped': ('ℹ️ How New / dropped is built', [
+            '<b>Source</b> — the history file <code>results/history/mask_'
+            f'{profile}.parquet</code>: all 8 criteria evaluated with the same rules on every '
+            'date since 2020 (each date’s RS ranks that date’s tickers)',
+            '<b>Entered</b> — qualified on that bar but not on the ticker’s previous bar. '
+            '<b>Exited</b> — the reverse. A ticker with no bar that day produces no event '
+            '(late data is not counted as a drop)',
+            f'<b>RS / count / failing now</b> — as of {date}, so a name that entered 3 bars ago '
+            'may already have left again',
+            '<b>Streak chart</b> — how long the current qualifiers have been in the template',
+            filters, export]),
+        'Funnel': ('ℹ️ How the Funnel is built', [
+            universe,
+            '<b>alone</b> — tickers passing that criterion by itself; <b>cumulative</b> — passing '
+            'it and every criterion above it, in the book’s order',
+            '<b>Qualified over time</b> — the same rules applied to every past date. The universe '
+            'is today’s file, so stocks that were delisted since are missing (survivorship): '
+            'older counts are slightly low',
+            '<b>% passing each criterion</b> — share of tickers with a bar that day',
+            'The Filters panel is not applied here']),
+        'Sectors': ('ℹ️ How Sectors are built', [
+            universe,
+            '<b>Sector / industry</b> — from the universe file. <b>tickers</b> = with a bar on the '
+            'date; <b>share %</b> = qualified ÷ tickers; <b>near_miss_7of8</b> = 7 of 8 passing',
+            'Minervini looks for leaders in groups: many qualifiers <i>and</i> a high share',
+            'The Filters panel is not applied here (shares need the whole universe)', export]),
+        'Ticker': ('ℹ️ How the Ticker view works', [
+            f'<b>Checklist</b> — the {p["min_pass"]} criteria for {date}: value (%, RS = '
+            'percentile) and margin = distance from the threshold',
+            '<b>Chart</b> — daily candles, simple moving averages of the close (50 / 150 / 200); '
+            'dotted lines = today’s criterion 6 and 7 levels (from the 52-week low / high of the '
+            'close)',
+            '<b>Bottom strip</b> — each criterion per day from the history file (green = pass), '
+            'top row = criterion 8: shows when the stock entered the template and what it failed '
+            'before']),
+    }
+    title, lines = texts[view]
+    how_built(title, lines)
+
 margin_cols = list(mlab.values())
+how_it_works(view)
 if view in ('Qualified', 'Near misses', 'New / dropped'):
     PANEL_MASK = filter_panel(run)
 
@@ -236,6 +367,7 @@ if view == 'Qualified':
           fmt=num_fmt(['RS', 'close', '% above 52w low', '% from 52w high', *margin_cols,
                        *[c for c in ('RSI', 'ADR %', 'ATR %', 'ADV $M') if c in out]]),
           height=640)
+    export_row(out.index.tolist(), f'Qualified {profile}', 'ex_q')
 
 # ------------------------------------------------------- 2.2 near misses ----
 elif view == 'Near misses':
@@ -249,6 +381,7 @@ elif view == 'Near misses':
     st.write(' · '.join(f'{k}: **{v}**' for k, v in by.items()))
     table(out, 'tbl_near', ['missing by', *margin_cols],
           fmt=num_fmt(['RS', 'missing by', 'close', *margin_cols]), height=600)
+    export_row(out.index.tolist(), f'Near misses {profile}', 'ex_nm')
 
 # ----------------------------------------------------- 2.3 new / dropped ----
 elif view == 'New / dropped':
@@ -269,6 +402,8 @@ elif view == 'New / dropped':
             with col:
                 st.subheader(f'{title} — {len(sub)}')
                 table(sub, f'tbl_{kind}', fmt=num_fmt([f'RS ({date})']), height=520)
+                export_row(list(dict.fromkeys(sub.index)), f'{title} last {days} bars',
+                           f'ex_{kind}')
         st.divider()
         st.subheader('Streak length of current qualifiers')
         q_ = filtered(run[run['qualified']])
@@ -314,6 +449,7 @@ elif view == 'Sectors':
         columns={**mlab, 'rs': 'RS', 'streak_days': 'days'}).sort_values('RS', ascending=False)
     st.subheader(f'Qualified in {pick} — {len(out)}')
     table(out, 'tbl_sector', margin_cols, fmt=num_fmt(['RS', *margin_cols]))
+    export_row(out.index.tolist(), f'Qualified {pick}', 'ex_sec')
 
 # ------------------------------------------------------------ 2.6 ticker ----
 elif view == 'Ticker':

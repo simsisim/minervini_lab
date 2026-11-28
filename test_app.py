@@ -86,5 +86,28 @@ at.session_state['sel_rsi14'] = '> 70'
 at.run()
 check('filter panel on Near misses renders', not at.exception)
 
+# TradingView export format
+import pandas as pd  # noqa: E402
+from sepa import tradingview as tv  # noqa: E402
+demo = pd.DataFrame({'exchange': ['NASDAQ', 'NYSE', 'NYSE Arca', None, 'NASDAQ'],
+                     'industry': ['Semis', 'Banks', 'Semis', None, 'Semis']},
+                    index=pd.Index(['NVDA', 'JPM', 'SPY', 'XYZ', 'NVDA'], name='ticker'))
+txt = tv.watchlist(demo, 'Demo, list')
+check('TV flat: ###title, prefixes, bare unknown, dedup',
+      txt == '###Demo  list,NASDAQ:NVDA,NYSE:JPM,AMEX:SPY,XYZ\n', repr(txt))
+grp = tv.by_group(demo, 'industry')
+check('TV by group: largest first, blank last as Other',
+      grp == '###Semis,NASDAQ:NVDA,AMEX:SPY,###Banks,NYSE:JPM,###Other,XYZ\n', repr(grp))
+q_rows = run[run['qualified']]
+flat = tv.watchlist(q_rows, 'x').strip().split(',')
+check('TV export of qualified list has one token per ticker', len(flat) == len(q_rows) + 1,
+      f'{len(flat) - 1} vs {len(q_rows)}')
+
+# every view has its "How ... " info box
+for v in ['Qualified', 'Near misses', 'New / dropped', 'Funnel', 'Sectors', 'Ticker']:
+    at = boot(v, q_t if v == 'Ticker' else None)
+    labels = [e.label for e in at.expander]
+    check(f'"{v}" has a How-it-works box', any(lbl.startswith('ℹ️ How') for lbl in labels))
+
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

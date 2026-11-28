@@ -1,0 +1,5 @@
+# generated charts
+charts/*.png
+# third-party material (screenshots, saved pages) — kept local only
+notes/vcp_patterns_docus/
+__pycache__/

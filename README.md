@@ -1,0 +1,41 @@
+# minervini_lab
+
+Sandbox for expanding the Minervini process (SEPA) beyond the existing
+Trend Template screener — VCP detection, pivots, stops/risk, position sizing,
+and a detailed per-step "workflow" view.
+
+## How it relates to dashboard-screener
+
+- **Detector logic lives in the repo**, at
+  `/home/imagda/_invest2024/python/dashboard-screener/src/patterns/vcp.py`
+  (to be created), same model as Cup & Handle / GLB. The screener and the
+  charts here therefore always use the same rules.
+- **This folder holds only exploration**: drawer / inspection scripts, charts,
+  notes. Scripts add the repo to `sys.path` via an absolute path:
+
+  ```python
+  DASH = Path('/home/imagda/_invest2024/python/dashboard-screener')
+  sys.path.insert(0, str(DASH))
+  ```
+
+- Reuses from the repo: price history (`data_history/`), RS percentiles,
+  `src/leaders/minervini.py` (Trend Template), `src/workflow.py` (funnels).
+
+## Layout
+
+```
+minervini_lab/
+  README.md
+  charts/      PNG output of drawer scripts
+  notes/       book notes, rule definitions
+    vcp_patterns_docus/   VCP example screenshots + screen text (local only, not in git)
+```
+
+## Open question (decide before coding)
+
+Screening first (find VCP candidates across the universe) or per-ticker
+explanation first (one stock, every Minervini checkpoint with charts)?
+
+## Sibling sandbox
+
+`../cup_handle_ideas/cupAndHandle/` — draw_cup_handle.py, draw_glb.py.

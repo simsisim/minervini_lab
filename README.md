@@ -7,14 +7,15 @@ and a detailed per-step "workflow" view.
 ## How it relates to dashboard-screener
 
 - **Detector logic lives in the repo**, at
-  `/home/imagda/_invest2024/python/dashboard-screener/src/patterns/vcp.py`
+  `dashboard-screener/src/patterns/vcp.py`
   (to be created), same model as Cup & Handle / GLB. The screener and the
   charts here therefore always use the same rules.
 - **This folder holds only exploration**: drawer / inspection scripts, charts,
-  notes. Scripts add the repo to `sys.path` via an absolute path:
+  notes. Scripts add the repo to `sys.path` via a path relative to the script
+  (dashboard-screener is a sibling of `sandBox/`):
 
   ```python
-  DASH = Path('/home/imagda/_invest2024/python/dashboard-screener')
+  DASH = Path(__file__).resolve().parents[2] / 'dashboard-screener'   # minervini_lab/x.py
   sys.path.insert(0, str(DASH))
   ```
 

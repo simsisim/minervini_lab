@@ -66,5 +66,25 @@ if mask is not None and mask.index.max() >= __import__('pandas').Timestamp(lates
     check('1-bar "entered" == CSV new (same-day bar)', entered == new,
           f'{len(entered)} vs {len(new)}')
 
+# filter panel: price > $10 AND sector, applied to the Qualified table
+from sepa import filters as flt  # noqa: E402
+sector = run.loc[run['qualified'], 'sector'].value_counts().index[0]
+at = AppTest.from_file(APP, default_timeout=120)
+at.session_state['view'] = 'Qualified'
+at.session_state['sel_price'] = '> $10'
+at.session_state['f_sector'] = [sector]
+at.run()
+exp = run[run['qualified'] & (run['close'] >= 10) & (run['sector'] == sector)]
+heads = ' '.join(s.value for s in at.subheader)
+check('filter panel: price>$10 + sector narrows Qualified', not at.exception
+      and f'Qualified — {len(exp)} of' in heads, f'{sector}: expect {len(exp)}; got "{heads}"')
+m = flt.build_mask(run, {'rs': ('custom', 90, 100)})
+check('custom range RS 90-100', bool(((run.loc[m, 'rs'] >= 90) & (run.loc[m, 'rs'] <= 100)).all()), f'{int(m.sum())}')
+at = AppTest.from_file(APP, default_timeout=120)
+at.session_state['view'] = 'Near misses'
+at.session_state['sel_rsi14'] = '> 70'
+at.run()
+check('filter panel on Near misses renders', not at.exception)
+
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

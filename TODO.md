@@ -43,8 +43,10 @@ Views, in build order:
 - [ ] **2.7 Profile switch** — minimum ↔ book, show what changes
   - sidebar profile picker exists (lists profiles that have a run); missing: a diff view (who qualifies under one profile but not the other)
 
+- [x] **2.8 Screener filter panel** — dashboard-screener's Screener grid ported 1:1 (Market Cap, Sector, Industry, Price, vs 10/21 EMA & 50/200 SMA, within 52w high, 5d/1m/3m/6m gain, ADR, avg volume, ADV, RSI) + simple extras (ATR %, VROC, MFI, ADX, RS, Exchange, Index); replaces the sidebar filters; applies to Qualified / Near misses / New-dropped. Columns from `sepa/context.py`, matched vs dashboard 2026-11-23 (2-decimal rounding; only SPRC differs, volume revised). Not ported: Advanced filters, Combine screens, presets, My Screener / My Lists.
+
 App: `streamlit run app.py` (`sepa/explore.py` = data + figures, `app.py` = page);
-`python3 test_app.py` = AppTest smoke + data checks (13 checks, 2026-11-28 all pass).
+`python3 test_app.py` = AppTest smoke + data checks (16 checks, 2026-11-28 all pass).
 
 ### Phase 2 — ideas noted while building (not planned yet)
 - [ ] Save notes / tags per ticker (watch, reject, why)

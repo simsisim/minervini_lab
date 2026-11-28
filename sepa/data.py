@@ -31,16 +31,17 @@ OHLCV = ('Open', 'High', 'Low', 'Close', 'Volume')
 # ------------------------------------------------------------ universe ----
 def load_universe(path: Path = config.UNIVERSE_CSV) -> pd.DataFrame:
     """Universe with metadata, one row per symbol:
-    symbol, description, sector, industry, exchange, market_cap."""
+    symbol, description, sector, industry, exchange, market_cap,
+    index_membership (comma-separated index names)."""
     df = pd.read_csv(path)
     df = df.rename(columns={
         'Symbol': 'symbol', 'Description': 'description', 'Sector': 'sector',
         'Industry': 'industry', 'Exchange': 'exchange',
-        'Market capitalization': 'market_cap',
+        'Market capitalization': 'market_cap', 'Index': 'index_membership',
     })
     df['symbol'] = df['symbol'].astype(str).str.strip()
     keep = [c for c in ('symbol', 'description', 'sector', 'industry',
-                        'exchange', 'market_cap') if c in df.columns]
+                        'exchange', 'market_cap', 'index_membership') if c in df.columns]
     return df[keep].drop_duplicates(subset='symbol').reset_index(drop=True)
 
 

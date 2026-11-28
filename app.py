@@ -15,6 +15,7 @@ import streamlit as st
 
 import config
 from sepa import explore as ex
+from sepa import filters as flt
 
 st.set_page_config(page_title='Minervini lab', layout='wide')
 
@@ -95,20 +96,100 @@ mlab = ex.margin_labels(profile)
 clab = ex.criterion_labels(profile)
 
 st.sidebar.divider()
-sectors = sorted(run['sector'].dropna().unique())
-sel_sectors = st.sidebar.multiselect('Sector filter', sectors)
-min_rs = st.sidebar.slider('Min RS', 0, 99, 0)
-st.sidebar.divider()
 st.sidebar.text_input('Ticker', key='ticker', placeholder='e.g. NVDA',
                       on_change=lambda: st.session_state.update(view='Ticker'))
 
 
+# ---------------------------------------------------------- filter panel ----
+# Ported 1:1 from dashboard-screener's Screener grid (rows 1-4) + a row of
+# simple extras; no Advanced filters, no Combine screens. One shared state for
+# every view that lists tickers.
+for _k in flt.SPEC_BY_KEY:
+    st.session_state.setdefault(f'sel_{_k}', 'All')
+for _k in (*flt.MULTI, 'index'):
+    st.session_state.setdefault(f'f_{_k}', [])
+
+
+def _reset_filters():
+    for k in flt.SPEC_BY_KEY:
+        st.session_state[f'sel_{k}'] = 'All'
+    for k in (*flt.MULTI, 'index'):
+        st.session_state[f'f_{k}'] = []
+
+
+def _thresh_widget(key: str):
+    label, _col, fam = flt.SPEC_BY_KEY[key]
+    options = [lbl for lbl, _rng in flt.THRESHOLD_FAMILIES[fam]] + ['Custom…']
+    if st.selectbox(label, options, key=f'sel_{key}') == 'Custom…':
+        lo, hi, step = flt.CUSTOM_RANGE[fam]
+        st.slider(f'{label} range', lo, hi, (lo, hi), step=step, key=f'custslider_{key}')
+
+
+def _selections() -> dict:
+    out = {}
+    for k, (_l, _c, fam) in flt.SPEC_BY_KEY.items():
+        v = st.session_state[f'sel_{k}']
+        if v == 'Custom…':
+            lo, hi, _step = flt.CUSTOM_RANGE[fam]
+            v = ('custom', *st.session_state.get(f'custslider_{k}', (lo, hi)))
+        out[k] = v
+    return out
+
+
+def filter_panel(df: pd.DataFrame) -> pd.Series:
+    """Draw the grid, return the boolean mask over `df` (index = ticker)."""
+    with st.expander('Filters', expanded=True):
+        c = st.columns(5)
+        with c[0]:
+            _thresh_widget('mktcap')
+        c[1].multiselect('Sector', sorted(df['sector'].dropna().unique()), key='f_sector')
+        c[2].multiselect('Industry Group', sorted(df['industry'].dropna().unique()),
+                         key='f_industry')
+        with c[3]:
+            _thresh_widget('price')
+        with c[4]:
+            _thresh_widget('vs10')
+        for row in (flt.ROW2, flt.ROW3):
+            for col, k in zip(st.columns(5), row):
+                with col:
+                    _thresh_widget(k)
+        c = st.columns(5)
+        for col, k in zip(c, flt.ROW4):
+            with col:
+                _thresh_widget(k)
+        c[2].multiselect('Exchange', sorted(df['exchange'].dropna().unique())
+                         if 'exchange' in df else [], key='f_exchange')
+        c[3].multiselect('Index membership', flt.index_choices(df), key='f_index')
+        c[4].button('Reset filters', on_click=_reset_filters, use_container_width=True)
+        for col, k in zip(st.columns(5), flt.ROW5):
+            with col:
+                _thresh_widget(k)
+    sel = _selections()
+    multi = {k: st.session_state[f'f_{k}'] for k in flt.MULTI}
+    idx = st.session_state['f_index']
+    missing = [flt.SPEC_BY_KEY[k][0] for k, v in sel.items()
+               if v != 'All' and flt.SPEC_BY_KEY[k][1] not in df.columns]
+    if missing:
+        st.warning(f'This run has no data for: {", ".join(missing)} — '
+                   f're-run `run_qualifier.py --as-of {date}`.')
+    n = flt.active_count(sel, multi, idx)
+    m = flt.build_mask(df, sel, multi, idx)
+    if n:
+        st.caption(f'{n} filter(s) active — {int(m.sum())} of {len(df)} tickers in the universe pass.')
+    return m
+
+
+PANEL_MASK = None
+
+
 def filtered(df: pd.DataFrame) -> pd.DataFrame:
-    if sel_sectors:
-        df = df[df['sector'].isin(sel_sectors)]
-    if min_rs:
-        df = df[df['rs'] >= min_rs]
-    return df
+    """Rows of `df` whose ticker passes the filter panel (index = ticker,
+    or a 'ticker' column)."""
+    if PANEL_MASK is None:
+        return df
+    keep = PANEL_MASK[PANEL_MASK].index
+    tick = df['ticker'] if 'ticker' in df.columns else df.index.to_series()
+    return df[tick.isin(keep).to_numpy()]
 
 
 st.session_state.setdefault('view', 'Qualified')
@@ -129,22 +210,31 @@ if mask is not None and mask.index.max() < pd.Timestamp(date):
             f'history-based views stop there. Re-run `run_qualifier.py --as-of {date}`.')
 
 margin_cols = list(mlab.values())
+if view in ('Qualified', 'Near misses', 'New / dropped'):
+    PANEL_MASK = filter_panel(run)
 
 # ------------------------------------------------------------- 2.1 table ----
 if view == 'Qualified':
     df = filtered(run[run['qualified']])
     cols = ['description', 'sector', 'industry', 'rs', 'streak_days', 'qualified_since',
             'close', 'v6_above_52w_low', 'v7_from_52w_high', *mlab]
+    extra = [c for c in ('rsi14', 'adr20_pct', 'atr14_pct', 'adv50_dollar') if c in df.columns]
+    cols += extra
     out = df[cols].rename(columns={**mlab, 'rs': 'RS', 'streak_days': 'days',
                                    'qualified_since': 'since',
                                    'v6_above_52w_low': '% above 52w low',
-                                   'v7_from_52w_high': '% from 52w high'})
+                                   'v7_from_52w_high': '% from 52w high',
+                                   'rsi14': 'RSI', 'adr20_pct': 'ADR %', 'atr14_pct': 'ATR %',
+                                   'adv50_dollar': 'ADV $M'})
+    if 'ADV $M' in out:
+        out['ADV $M'] = out['ADV $M'] / 1e6
     out['since'] = out['since'].dt.strftime('%Y-%m-%d')
-    st.subheader(f'Qualified — {len(out)}')
+    st.subheader(f'Qualified — {len(out)}' + (f' of {n_q}' if len(out) != n_q else ''))
     st.caption('Margins = distance to each threshold (green: passes with room). '
                'Small margins = barely qualified. Click a row to open the ticker.')
     table(out, 'tbl_qualified', margin_cols,
-          fmt=num_fmt(['RS', 'close', '% above 52w low', '% from 52w high', *margin_cols]),
+          fmt=num_fmt(['RS', 'close', '% above 52w low', '% from 52w high', *margin_cols,
+                       *[c for c in ('RSI', 'ADR %', 'ATR %', 'ADV $M') if c in out]]),
           height=640)
 
 # ------------------------------------------------------- 2.2 near misses ----

@@ -10,7 +10,8 @@ Run the Trend Template qualifier over the whole universe.
 Writes (results/ is git-ignored):
     results/<date>/qualifier_<profile>.csv      one row per ticker: values, margins,
                                                 pass per criterion, count, status,
-                                                streaks, sector/industry
+                                                streaks, screener filter columns
+                                                (sepa/context.py), universe metadata
     results/<date>/funnel_<profile>.csv         universe -> each criterion -> qualified
     results/history/mask_<profile>.parquet      every date x ticker: criteria bitmask
                                                 (bit k-1 = criterion k; 255 = qualified)
@@ -23,7 +24,7 @@ import time
 import pandas as pd
 
 import config
-from sepa import data, qualifier as q
+from sepa import context, data, qualifier as q
 
 STALE_WARN = 0.20      # warn when more than this share of tickers has no bar on the date
 
@@ -62,9 +63,11 @@ def main(argv=None):
     det = q.detail(inp, date)
     stk = q.streaks(mask, date)
     fun = q.funnel(det)
+    ctx = context.evaluate(d, date)
 
-    meta = universe.set_index('symbol')[['description', 'sector', 'industry', 'market_cap']]
-    out = det.join(stk).join(meta)
+    meta = universe.set_index('symbol')[['description', 'sector', 'industry', 'exchange',
+                                         'market_cap', 'index_membership']]
+    out = det.join(stk).join(ctx).join(meta)
     front = ['qualified', 'count', 'failing', 'status', 'rs', 'streak_days',
              'qualified_since', 'new', 'dropped', 'sector', 'industry']
     out = out[front + [c for c in out.columns if c not in front]]

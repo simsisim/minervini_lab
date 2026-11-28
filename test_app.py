@@ -347,5 +347,16 @@ check('Ticker view: VCP detector section', not at.exception and ('VCP found' in 
 at.radio(key='vcp_preset').set_value('loose').run()
 check('Ticker view: VCP preset switch', not at.exception)
 
+# calibration: known trades (notes/calibration.csv) — some preset must find the
+# base on the bar before the buy, with its pivot within 2% of the buy point
+import calibrate  # noqa: E402
+for row in calibrate.cases().itertuples():
+    res = calibrate.check_case(row, count_universe=False)
+    hit = [p for p, (r, off) in res['presets'].items() if r.found and off is not None and abs(off) <= 2]
+    check(f'calibration {row.ticker} {row.buy_date:%Y-%m-%d}: base + pivot found before the buy',
+          bool(hit), ', '.join(hit) or 'no preset')
+tf = vcp.detect(synth, preset='tight_flag')
+check('tight_flag preset does not take a 19-week VCP (max 6 weeks)', not tf.found)
+
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

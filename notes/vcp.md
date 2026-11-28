@@ -166,6 +166,15 @@ building:
   `3W 11/5 2T`) · loose 26 — after the mid-November dip most bases are short
   (2–3 weeks) and shallow (first pullback 8–12%). Calibration by eye next.
 
+**Tight flag preset** (added after TGTX, bought by Minervini on 2026-11-24
+per the user): short, shallow pause right after a strong move to a new high.
+1.5–6 weeks, first pullback ≥ 6%, deepest ≤ 12%, pullbacks level or
+shrinking (≤ 1.15×), volume drying up, a strong move in (base-start bar ≥ 1.5×
+volume or ≥ 20% in the 40 bars before), and pivot = top of the flag (highest
+high since the start), not the last contraction's high. Not O'Neil's "high
+tight flag" (that needs ~100% in < 8 weeks first). Known trades:
+`notes/calibration.md`.
+
 Stage 2: recipe operands (contractions, last depth, distance to pivot, found)
 in their own category "VCP structure" + history. Stage 3 = 3.2 pivot & entry.
 

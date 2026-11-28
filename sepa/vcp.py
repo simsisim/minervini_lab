@@ -17,7 +17,10 @@ VCP contraction detector — spec: notes/vcp.md §C.
    previous, base length, volume dry-up (last vs first contraction), close
    not below the last low and not too far below the pivot.
 5. Pivot = the high that starts the last contraction (Minervini: the high of
-   the last, tightest contraction).
+   the last, tightest contraction) — or, with `pivot_rule: base_high` (tight
+   flag), the highest high since the base start (the top of the flag).
+6. Tight flag only: a strong move into the base (volume on the base-start
+   bar, or the gain before it).
 
 Footprint as Minervini writes it: `13W 25/3 4T` = 13 weeks, deepest 25%,
 last 3%, 4 contractions.
@@ -138,6 +141,7 @@ def detect(df: pd.DataFrame, date=None, preset: str = config.VCP_DEFAULT_PRESET)
     p = config.VCP_PRESETS[preset]
     d = df.loc[:pd.Timestamp(date)] if date is not None else df
     d = d.dropna(subset=['High', 'Low', 'Close'])
+    full = d
     max_bars = int(p['max_weeks'] * 5)
     d = d.iloc[-max_bars:]
     res = VCPResult(found=False, preset=preset)
@@ -162,7 +166,7 @@ def detect(df: pd.DataFrame, date=None, preset: str = config.VCP_DEFAULT_PRESET)
     # all checks pass -> the longest base; else the most checks passed (then the longest)
     best = None
     for k in cands:
-        r = _evaluate(piv, k, d, vol, p, preset)
+        r = _evaluate(piv, k, d, vol, p, preset, full)
         score = (r.found, sum(ok for _n, ok, _d in r.checks), r.weeks or 0)
         if best is None or score > best[0]:
             best = (score, r)
@@ -170,7 +174,20 @@ def detect(df: pd.DataFrame, date=None, preset: str = config.VCP_DEFAULT_PRESET)
     return best[1]
 
 
-def _evaluate(piv: list, k: int, d: pd.DataFrame, vol: np.ndarray, p: dict, preset: str) -> VCPResult:
+def _thrust(full: pd.DataFrame, start: pd.Timestamp, p: dict) -> tuple[bool, str]:
+    """Strong move into the base: volume on the base-start bar vs its 50-day
+    average, or the gain over the `thrust_bars` before it."""
+    pos = full.index.get_loc(start)
+    v50 = full['Volume'].iloc[max(0, pos - 50):pos].mean()
+    vx = full['Volume'].iloc[pos] / v50 if v50 else np.nan
+    lo = full['Low'].iloc[max(0, pos - p['thrust_bars']):pos + 1].min()
+    gain = (full['High'].iloc[pos] / lo - 1) * 100 if lo else np.nan
+    ok = (vx >= p['thrust_vol']) or (gain >= p['thrust_gain'])
+    return bool(ok), f'start-bar volume {vx:.1f}× · {gain:.0f}% in {p["thrust_bars"]} bars'
+
+
+def _evaluate(piv: list, k: int, d: pd.DataFrame, vol: np.ndarray, p: dict, preset: str,
+              full: pd.DataFrame) -> VCPResult:
     """The checks for a base that starts at swing high piv[k]."""
     res = VCPResult(found=False, preset=preset)
     res.close = float(d['Close'].iloc[-1])
@@ -180,7 +197,10 @@ def _evaluate(piv: list, k: int, d: pd.DataFrame, vol: np.ndarray, p: dict, pres
         return res
     res.base_start = piv[k]
     res.contractions = contr
-    res.pivot = contr[-1].high.price
+    if p.get('pivot_rule', 'last_contraction') == 'base_high':
+        res.pivot = float(d['High'].iloc[piv[k].i:].max())       # top of the flag
+    else:
+        res.pivot = contr[-1].high.price                          # high of the last contraction
     res.weeks = (len(d) - 1 - res.base_start.i) / 5.0
     depths = [c.depth for c in contr]
     n = len(depths)
@@ -207,6 +227,9 @@ def _evaluate(piv: list, k: int, d: pd.DataFrame, vol: np.ndarray, p: dict, pres
     c.append((f'volume dries up (last ≤ {p["max_vol_ratio"]:g}× first)',
               vol_ok or p['max_vol_ratio'] >= 99,
               f'{res.vol_ratio:.2f}×' if res.vol_ratio is not None else 'n/a'))
+    if 'thrust_vol' in p:
+        ok, txt = _thrust(full, res.base_start.date, p)
+        c.append((f'strong move in (≥ {p["thrust_vol"]:g}× volume or ≥ {p["thrust_gain"]:g}%)', ok, txt))
     c.append(('close above the last low', res.close > last_low, f'{res.close:.2f} vs {last_low:.2f}'))
     c.append((f'close ≤ {p["max_below_pivot"]:g}% below the pivot', below <= p['max_below_pivot'],
               f'{-below:+.1f}% vs pivot {res.pivot:.2f}'))

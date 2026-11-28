@@ -112,5 +112,25 @@ VCP_PRESETS = {
         'max_vol_ratio': 99.0,    # no volume test
         'max_below_pivot': 20.0,
     },
+    # short, shallow pause right after a strong move to a new high (TGTX 2026-11);
+    # not O'Neil's "high tight flag" (that needs ~100% in < 8 weeks first)
+    'tight_flag': {
+        'ceiling_tol': 2.0,
+        'zz_pct': 3.0,
+        'min_t': 2, 'max_t': 6,
+        'min_first_depth': 6.0,
+        'max_depth': 12.0,
+        'ratio': 1.15,            # pullbacks level or shrinking
+        'max_last_depth': 8.0,
+        'min_weeks': 1.5, 'max_weeks': 6,
+        'max_vol_ratio': 1.0,
+        'max_below_pivot': 8.0,
+        'pivot_rule': 'base_high',   # buy point = top of the flag (highest high since the start)
+        'thrust_vol': 1.5,        # strong move in: base-start bar volume >= 1.5x its 50-day avg ...
+        'thrust_gain': 20.0,      # ... or price up >= 20% ...
+        'thrust_bars': 40,        # ... in the 40 bars before the base start
+    },
 }
 VCP_DEFAULT_PRESET = 'default'
+# pivot_rule (all presets): 'last_contraction' (default) = high of the last
+# contraction (Minervini's VCP pivot); 'base_high' = highest high since the base start

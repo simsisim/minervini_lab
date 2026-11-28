@@ -32,6 +32,16 @@ minervini_lab/
     vcp_patterns_docus/   VCP example screenshots + screen text (local only, not in git)
 ```
 
+## Run
+
+```bash
+python3 run_qualifier.py                       # Trend Template, latest bar, whole universe (~75 s)
+python3 run_qualifier.py --as-of 2026-11-25    # a past date (use when the download is mid-way)
+python3 run_qualifier.py --profile book        # stricter book reading
+python3 run_qualifier.py --limit 150           # quick smoke test (RS ranks only those tickers)
+```
+Output in `results/` (not in git).
+
 ## Plan
 
 See [TODO.md](TODO.md). Rule spec for step 1: [notes/trend_template.md](notes/trend_template.md).

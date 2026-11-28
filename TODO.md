@@ -20,12 +20,14 @@ the end. Decisions agreed 2026-11-28:
   - verified 2026-11-28 vs dashboard loader/indicators on the full universe:
     Close, SMA200, 52w high, slope identical where both had data; RS differed
     only because the live download added 60 tickers' 11-27 bar between runs.
-- [ ] **1.4 Engine** — `sepa/qualifier.py`: per criterion value / margin / pass, for **every date**
-- [ ] **1.5 Batch** — `run_qualifier.py [--as-of DATE] [--profile minimum|book]` →
-  - `results/<date>/qualifier_latest.csv` (full detail, latest day)
-  - `results/history/qualifier_pass.parquet` (daily pass/fail + count per ticker)
-  - `results/<date>/streaks.csv` (qualified since, days in a row, new today, dropped today)
+- [x] **1.4 Engine** — `sepa/qualifier.py`: `prepare` (indicators, all dates) → `history` (criteria bitmask per date×ticker), `detail` (one date: value / margin / pass per criterion, status), `streaks`, `funnel`
+- [x] **1.5 Batch** — `run_qualifier.py [--as-of DATE] [--profile minimum|book] [--limit N]` →
+  - `results/<date>/qualifier_<profile>.csv` (detail + streaks + sector/industry, one row per ticker)
+  - `results/<date>/funnel_<profile>.csv`
+  - `results/history/mask_<profile>.parquet` (bit k-1 = criterion k, 255 = qualified, <NA> = no bar)
+  - verified 2026-11-28: `--as-of 2026-11-23` → 411 qualified, **identical** ticker list to dashboard (0 disagreements; RS within 0.08)
 - [ ] **1.6 Compare** — `compare_with_dashboard.py --date D`: lab vs `dashboard-screener/results/<D>/screener_results.csv`, list disagreements per criterion
+  - ⚠ dashboard result folders are named by **run date** (runs in the European morning) and hold the **previous session's** bar: `results/2026-11-24/` = bar 2026-11-23. Match on the `close` column, not the folder name.
 - [ ] **1.7 Tests** — small pytest set on synthetic series (each criterion pass/fail, short history, stale ticker)
 
 ## Phase 2 — Qualifier analysis app (Streamlit)

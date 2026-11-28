@@ -224,5 +224,14 @@ at.radio(key='rs_bench').set_value('Nasdaq 100').run()
 md = ' '.join(m.value for m in at.markdown)
 check('RS line benchmark switch (Nasdaq 100)', not at.exception and 'RS line vs Nasdaq 100' in md)
 
+# benchmark panel on top of the ticker chart
+bdf = rsline.benchmark_frame().loc[:latest['date']]
+tdf = ex.ticker_frame(q_t, latest['profile'], latest['date'])
+fig = ex.ticker_figure(tdf, q_t, latest['profile'], None, 252,
+                       rsline.rs_frame(tdf['Close'], bdf['Close']), 'S&P 500', bdf)
+check('chart: benchmark panel on top, then ticker, RS line, volume',
+      [fig.layout[a].title.text for a in ('yaxis', 'yaxis2', 'yaxis3')] == ['S&P 500', q_t, 'RS line']
+      and fig.layout['yaxis'].domain[1] == 1.0)
+
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

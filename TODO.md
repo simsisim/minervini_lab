@@ -45,11 +45,11 @@ Views, in build order:
 
 - [x] **2.8 Screener filter panel** — dashboard-screener's Screener grid ported 1:1 (Market Cap, Sector, Industry, Price, vs 10/21 EMA & 50/200 SMA, within 52w high, 5d/1m/3m/6m gain, ADR, avg volume, ADV, RSI) + simple extras (ATR %, VROC, MFI, ADX, RS, Exchange, Index); replaces the sidebar filters; applies to Qualified / Near misses / New-dropped. Columns from `sepa/context.py`, matched vs dashboard 2026-11-23 (2-decimal rounding; only SPRC differs, volume revised). Not ported: Advanced filters, Combine screens, presets, My Screener / My Lists.
 - [x] **2.9 TradingView export + How-it-works** — every ticker list (Qualified, Near misses, Entered / Exited, sector list) has ⭳ TradingView .txt (flat, by industry, by sector) + CSV, format ported from dashboard-screener (`sepa/tradingview.py`); every view has an “ℹ️ How … is built” box
-- [x] **2.10 RS line** — Ticker view: close ÷ S&P 500 (^GSPC) or Nasdaq 100 (^NDX), its 50-day SMA, 52-week-high dots (big = RS line high while price is not: "RS leads"), summary (high today, last high, distance, 1m/3m trend). `sepa/rsline.py`. 2026-11-25: 80 of 449 qualifiers at an RS-line 52w high, 43 of them ahead of price
+- [x] **2.10 RS line + benchmark panel** — Ticker view: benchmark candles + 50/200-day SMAs on top; close ÷ S&P 500 (^GSPC) or Nasdaq 100 (^NDX), its 50-day SMA, 52-week-high dots (big = RS line high while price is not: "RS leads"), summary (high today, last high, distance, 1m/3m trend). `sepa/rsline.py`. 2026-11-25: 80 of 449 qualifiers at an RS-line 52w high, 43 of them ahead of price
   - [ ] idea: RS-line operands in recipes ("RS line at 52w high", "RS line > its SMA50") — e.g. an "RS leads price" recipe
 
 App: `streamlit run app.py` (`sepa/explore.py` = data + figures, `app.py` = page);
-`python3 test_app.py` = AppTest smoke + data checks (47 checks, 2026-11-28 all pass).
+`python3 test_app.py` = AppTest smoke + data checks (48 checks, 2026-11-28 all pass).
 
 ### Phase 2 — ideas noted while building (not planned yet)
 - [ ] Save notes / tags per ticker (watch, reject, why)

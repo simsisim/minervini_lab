@@ -24,6 +24,17 @@ import config  # noqa: E402
 from sepa import data  # noqa: E402
 
 
+def benchmark_frame(symbol: str = config.RS_BENCHMARK) -> pd.DataFrame | None:
+    """Benchmark daily OHLCV + its 50 / 200-day SMAs (chart panel)."""
+    df = data.load_daily(symbol)
+    if df is None:
+        return None
+    df = df.copy()
+    df['sma50'] = df['Close'].rolling(50, min_periods=50).mean()
+    df['sma200'] = df['Close'].rolling(200, min_periods=200).mean()
+    return df
+
+
 def benchmark_close(symbol: str = config.RS_BENCHMARK) -> pd.Series | None:
     df = data.load_daily(symbol)
     return None if df is None else df['Close']

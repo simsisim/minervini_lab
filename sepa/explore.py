@@ -174,29 +174,44 @@ def checklist(row: pd.Series, profile: str) -> pd.DataFrame:
 
 def ticker_figure(df: pd.DataFrame, ticker: str, profile: str, mask_col: pd.Series | None,
                   bars: int = 252, rsf: pd.DataFrame | None = None,
-                  bench_name: str = 'S&P 500') -> go.Figure:
-    """Candles + MA50/150/200 + threshold lines, RS line (if `rsf`), volume,
-    and a strip showing which criteria passed on which day."""
+                  bench_name: str = 'S&P 500', bench: pd.DataFrame | None = None) -> go.Figure:
+    """Benchmark panel (if `bench`), candles + MA50/150/200 + threshold lines,
+    RS line (if `rsf`), volume, and a strip showing which criteria passed on
+    which day."""
     p = config.PROFILES[profile]
     d = df.iloc[-bars:]
     has_strip = mask_col is not None and mask_col.notna().any()
     has_rs = rsf is not None and rsf['rs'].reindex(d.index).notna().any()
-    panels = ['price'] + (['rs'] if has_rs else []) + ['vol'] + (['strip'] if has_strip else [])
-    hmap = {'price': 0.5, 'rs': 0.2, 'vol': 0.12, 'strip': 0.18}
-    heights = [hmap[x] for x in panels]
+    has_bench = bench is not None and bench['Close'].reindex(d.index).notna().any()
+    panels = ((['bench'] if has_bench else []) + ['price'] + (['rs'] if has_rs else [])
+              + ['vol'] + (['strip'] if has_strip else []))
+    px_h = {'bench': 200, 'price': 400, 'rs': 160, 'vol': 100, 'strip': 150}   # pixels per panel
+    heights = [px_h[x] for x in panels]
     row = {name: i + 1 for i, name in enumerate(panels)}
     fig = make_subplots(rows=len(panels), cols=1, shared_xaxes=True, vertical_spacing=0.025,
                         row_heights=[h / sum(heights) for h in heights])
+    if has_bench:
+        bd = bench.reindex(d.index)
+        fig.add_trace(go.Candlestick(x=d.index, open=bd['Open'], high=bd['High'], low=bd['Low'],
+                                     close=bd['Close'], name=bench_name, showlegend=False,
+                                     increasing_line_color='#7a8b99',
+                                     decreasing_line_color='#c9a0a0'), row['bench'], 1)
+        for col, color, name in (('sma50', '#1f77b4', f'{bench_name} MA50'),
+                                 ('sma200', '#7f3fbf', f'{bench_name} MA200')):
+            fig.add_trace(go.Scatter(x=d.index, y=bd[col], name=name, showlegend=False,
+                                     line=dict(color=color, width=1, dash='dot')), row['bench'], 1)
+        fig.update_yaxes(title_text=bench_name, row=row['bench'], col=1, tickfont_size=9)
+    pr = row['price']
     fig.add_trace(go.Candlestick(x=d.index, open=d['Open'], high=d['High'], low=d['Low'],
-                                 close=d['Close'], name=ticker, showlegend=False), 1, 1)
+                                 close=d['Close'], name=ticker, showlegend=False), pr, 1)
     for col, color, name in (('sma50', '#1f77b4', 'MA50'), ('sma150', '#ff7f0e', 'MA150'),
                              ('sma200', '#7f3fbf', 'MA200')):
-        fig.add_trace(go.Scatter(x=d.index, y=d[col], name=name, line=dict(color=color, width=1.4)), 1, 1)
+        fig.add_trace(go.Scatter(x=d.index, y=d[col], name=name, line=dict(color=color, width=1.4)), pr, 1)
     last = d.iloc[-1]
     for y, name in ((last['high52'] * p['from_52w_high'], f'{p["from_52w_high"]:.2f}× 52w high (crit. 7)'),
                     (last['low52'] * p['above_52w_low'], f'{p["above_52w_low"]:.2f}× 52w low (crit. 6)')):
         if pd.notna(y):
-            fig.add_hline(y=y, line=dict(dash='dot', width=1, color=GREY), row=1, col=1,
+            fig.add_hline(y=y, line=dict(dash='dot', width=1, color=GREY), row=pr, col=1,
                           annotation_text=name, annotation_position='top left',
                           annotation_font_size=10)
     if has_rs:
@@ -235,8 +250,9 @@ def ticker_figure(df: pd.DataFrame, ticker: str, profile: str, mask_col: pd.Seri
             colorscale=[[0, RED], [1, GREEN]], showscale=False, xgap=0, ygap=1,
             hovertemplate='%{x|%Y-%m-%d}<br>%{customdata}: %{z}<extra></extra>'), row['strip'], 1)
         fig.update_yaxes(title_text='criteria', row=row['strip'], col=1, tickfont_size=9)
+    fig.update_yaxes(title_text=ticker, row=pr, col=1, tickfont_size=9)
     fig.update_xaxes(rangebreaks=[dict(bounds=['sat', 'mon'])], rangeslider_visible=False)
-    fig.update_layout(height=820 if has_rs else 720, margin=dict(l=10, r=10, t=30, b=10),
+    fig.update_layout(height=sum(heights) + 60, margin=dict(l=10, r=10, t=30, b=10),
                       legend=dict(orientation='h', y=1.02, x=0), hovermode='x unified')
     return fig
 

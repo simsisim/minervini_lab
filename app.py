@@ -62,7 +62,7 @@ def _mask(profile):
 
 @st.cache_data
 def _bench(symbol):
-    return rsline.benchmark_close(symbol)
+    return rsline.benchmark_frame(symbol)
 
 
 @st.cache_data
@@ -645,9 +645,10 @@ elif view == 'Ticker':
         bench_name = st.radio('RS line vs', list(config.RS_BENCHMARKS), horizontal=True,
                               key='rs_bench')
         df = _ticker_frame(t, profile, date)
-        bclose = _bench(config.RS_BENCHMARKS[bench_name])
-        rsf = (rsline.rs_frame(df['Close'], bclose.loc[:pd.Timestamp(date)])
-               if df is not None and bclose is not None else None)
+        bdf = _bench(config.RS_BENCHMARKS[bench_name])
+        bdf = bdf.loc[:pd.Timestamp(date)] if bdf is not None else None
+        rsf = (rsline.rs_frame(df['Close'], bdf['Close'])
+               if df is not None and bdf is not None else None)
         if rsf is not None:
             sm = rsline.summary(rsf)
             if sm:
@@ -674,9 +675,10 @@ elif view == 'Ticker':
             st.warning('No price file.')
         else:
             mcol = mask[t].loc[:pd.Timestamp(date)] if mask is not None and t in mask else None
-            st.plotly_chart(ex.ticker_figure(df, t, profile, mcol, bars, rsf, bench_name),
+            st.plotly_chart(ex.ticker_figure(df, t, profile, mcol, bars, rsf, bench_name, bdf),
                             use_container_width=True)
-            st.caption('RS line = close ÷ benchmark, rescaled to 100 at the left edge. '
+            st.caption(f'Top: {bench_name} with its 50 / 200-day averages (dotted). '
+                       'RS line = close ÷ benchmark, rescaled to 100 at the left edge. '
                        'Big blue dots: RS line at a 52-week high while the price is not '
                        '(RS leads); small dots: both at a high. Bottom strip: each criterion '
                        'per day (green = pass), top row = criterion 8.')

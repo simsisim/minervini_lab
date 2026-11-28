@@ -1,0 +1,16 @@
+{
+  "name": "VCP detector (default)",
+  "category": "VCP structure",
+  "type": "detector",
+  "preset": "default",
+  "description": "VCP, middle reading: 2\u20136 contractions, each \u2264 0.9\u00d7 the previous, first \u2265 10%, last \u2264 10%, 3\u201365 weeks. Settings: config.VCP_PRESETS; notes/vcp.md \u00a7C.",
+  "benchmark": "^GSPC",
+  "blocks": [
+    {
+      "name": "contraction detector: default",
+      "mode": "all",
+      "enabled": true,
+      "conditions": []
+    }
+  ]
+}

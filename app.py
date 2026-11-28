@@ -357,11 +357,14 @@ def pick_recipes(tickers: list):
                               'any of the last N bars (while it was qualified).')
         hits = pd.DataFrame(index=pd.Index(tickers, name='ticker'))
         recent = {}                      # name -> flagged_within frame (N > 1 only)
+        details = {}                     # detector recipes: footprint / pivot per ticker
         no_hist = []
         with st.spinner('Evaluating recipes…'):
             for n in dict.fromkeys(include + exclude):
                 rj = _json.dumps(rc.clean(rc.load(n)), sort_keys=True)
                 res = _recipe_eval_subset(rj, date, profile, tuple(tickers))
+                if 'footprint' in res:                    # contraction detector recipe
+                    details[n] = res[['footprint', 'pivot', 'pct_to_pivot']]
                 today = res['pass'].reindex(hits.index, fill_value=False).astype(bool)
                 h, current = recipe_hist(n) if days > 1 else (None, False)
                 if days > 1 and h is not None and current and pd.Timestamp(date) in h.index:
@@ -395,7 +398,7 @@ def pick_recipes(tickers: list):
         c1.markdown(expr)
         c1.markdown(f'→ **{int(m.sum())}** of {len(tickers)} tickers')
         c1.button('Clear all recipes', key='qp_clear', on_click=_clear)
-    return m, hits, include, expr, recent, days
+    return m, hits, include, expr, recent, days, details
 
 
 PANEL_MASK = None
@@ -558,7 +561,7 @@ if view == 'Qualified':
     n_filt = len(df)
     picked = pick_recipes(df.index.tolist())
     if picked is not None:
-        pmask, phits, pinc, _expr, precent, pdays = picked
+        pmask, phits, pinc, _expr, precent, pdays, pdetails = picked
         df = df[pmask.reindex(df.index, fill_value=False).to_numpy()]
     cols = ['description', 'sector', 'industry', 'rs', 'streak_days', 'qualified_since',
             'close', 'v6_above_52w_low', 'v7_from_52w_high', *mlab]
@@ -583,6 +586,11 @@ if view == 'Qualified':
                            .map(lambda k: f'{k}/{pdays}' if k else ''))
             else:
                 out.insert(4, n, phits[n].reindex(out.index).map({True: '✓', False: ''}))
+            if n in pdetails:                  # detector: footprint + distance to pivot
+                dd = pdetails[n].reindex(out.index)
+                pre = rc.load(n)['preset']
+                out.insert(5, f'{pre} to pivot %', dd['pct_to_pivot'].round(1))
+                out.insert(5, f'{pre} footprint', dd['footprint'].fillna(''))
     st.subheader(f'Qualified — {len(out)}' + (f' of {n_q}' if len(out) != n_q else ''))
     steps = [f'{n_q} qualified']
     if n_filt != n_q:
@@ -694,7 +702,8 @@ elif view == 'VCP recipes':
     saved = rc.clean(rc.load(name))
     dirty = rc.clean(cur) != saved
     top[2].text_input('Save as', key='rcp_saveas', placeholder='new recipe name')
-    top[3].button('Save as', on_click=_rcp_save_as, use_container_width=True)
+    top[3].button('Save as', on_click=_rcp_save_as, use_container_width=True,
+                  disabled=rc.is_detector(cur), help='detector presets live in config.py')
     top[4].button('Save', on_click=_rcp_save, disabled=builtin or not dirty,
                   use_container_width=True, help='built-in recipes: use Save as')
     top[5].button('Revert', on_click=_rcp_select, disabled=not dirty, use_container_width=True)
@@ -705,10 +714,18 @@ elif view == 'VCP recipes':
         getattr(st, fl[0])(fl[1])
     if cur.get('description'):
         st.caption(cur['description'])
-    with st.expander('Edit conditions' + (' — edited, not saved' if dirty else ''),
-                     expanded=dirty):
-        rui.editor('🔒 Built-in recipe: changes apply now; use “Save as” to keep them.'
-                   if builtin else '')
+    detector = rc.is_detector(cur)
+    if detector:
+        pp = config.VCP_PRESETS[cur['preset']]
+        st.info(f'**Contraction detector** — preset `{cur["preset"]}` (settings in '
+                '`config.VCP_PRESETS`, not editable here). Open a ticker to see its swings, '
+                'contractions and pivot on the chart.')
+        st.caption(' · '.join(f'{k} {v}' for k, v in pp.items()))
+    else:
+        with st.expander('Edit conditions' + (' — edited, not saved' if dirty else ''),
+                         expanded=dirty):
+            rui.editor('🔒 Built-in recipe: changes apply now; use “Save as” to keep them.'
+                       if builtin else '')
 
     import json as _json
     with st.spinner('Evaluating…'):
@@ -730,9 +747,13 @@ elif view == 'VCP recipes':
         tbl[b['name']] = pick[f'b{i}'].map({True: '✅', False: '❌'})
     if show_near:
         tbl.insert(0, 'result', pick['pass'].map({True: 'pass', False: 'fails 1'}))
+    if detector:
+        tbl['footprint'] = pick['footprint']
+        tbl['pivot'] = pick['pivot']
+        tbl['to pivot %'] = pick['pct_to_pivot']
     tbl = tbl.rename(columns={'rs': 'RS'}).sort_values('RS', ascending=False)
     with c2:
-        table(tbl, 'tbl_recipe', fmt=num_fmt(['RS', 'close']), height=420)
+        table(tbl, 'tbl_recipe', fmt=num_fmt(['RS', 'close', 'pivot', 'to pivot %']), height=420)
     export_row(tbl.index[pick.loc[tbl.index, 'pass']].tolist(), name, 'ex_rcp')
 
 # ------------------------------------------------------------ 2.4 funnel ----
@@ -877,16 +898,23 @@ elif view == 'Ticker':
     if res1 is None or t not in res1.index:
         st.info('No price data.')
     else:
-        exp = rc.explain(cur, res1, t)
-        ok = bool(res1.at[t, 'pass'])
-        st.markdown(('✅ **passes**' if ok else '❌ **does not pass**') +
-                    ' (change the recipe in the VCP recipes view)')
-        exp['✓'] = exp['pass'].map({True: '✅', False: '❌'})
-        exp['block'] = [f'{"✅" if bp else "❌"} {b} ({m})' for b, m, bp in
-                        zip(exp['block'], exp['mode'], exp['block pass'])]
-        st.dataframe(exp[['block', '✓', 'condition', 'left', 'right']]
-                     .style.format({'left': '{:,.4g}', 'right': '{:,.4g}'}, na_rep='—'),
-                     hide_index=True, use_container_width=True)
+        if rc.is_detector(cur):
+            ok = bool(res1.at[t, 'pass'])
+            st.markdown(('✅ **passes**' if ok else '❌ **does not pass**')
+                        + f' — contraction detector `{cur["preset"]}`: footprint '
+                        f'{res1.at[t, "footprint"] or "—"}; see the VCP detector section above '
+                        '(switch it to the same preset).')
+        else:
+            exp = rc.explain(cur, res1, t)
+            ok = bool(res1.at[t, 'pass'])
+            st.markdown(('✅ **passes**' if ok else '❌ **does not pass**') +
+                        ' (change the recipe in the VCP recipes view)')
+            exp['✓'] = exp['pass'].map({True: '✅', False: '❌'})
+            exp['block'] = [f'{"✅" if bp else "❌"} {b} ({m})' for b, m, bp in
+                            zip(exp['block'], exp['mode'], exp['block pass'])]
+            st.dataframe(exp[['block', '✓', 'condition', 'left', 'right']]
+                         .style.format({'left': '{:,.4g}', 'right': '{:,.4g}'}, na_rep='—'),
+                         hide_index=True, use_container_width=True)
 
     # ---- recipe history: which recipe flagged this stock on which bar
     rows = {}

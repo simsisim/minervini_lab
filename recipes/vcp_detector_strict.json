@@ -1,0 +1,16 @@
+{
+  "name": "VCP detector (strict)",
+  "category": "VCP structure",
+  "type": "detector",
+  "preset": "strict",
+  "description": "Minervini-style VCP, strict reading: 3\u20136 contractions, each \u2264 0.75\u00d7 the previous, first \u2265 12%, last \u2264 8%, 4\u201352 weeks, volume drying up. Settings: config.VCP_PRESETS; notes/vcp.md \u00a7C.",
+  "benchmark": "^GSPC",
+  "blocks": [
+    {
+      "name": "contraction detector: strict",
+      "mode": "all",
+      "enabled": true,
+      "conditions": []
+    }
+  ]
+}

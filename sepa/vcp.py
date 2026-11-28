@@ -124,15 +124,19 @@ def zigzag(high: np.ndarray, low: np.ndarray, pct: float) -> list:
 
 
 # ------------------------------------------------------------- detect -----
-def _contractions(piv: list, start: int, vol: np.ndarray) -> list:
-    """Swing high -> next swing low pairs from pivot index `start` on."""
+def _all_contractions(piv: list, vol: np.ndarray) -> list:
+    """(pivot index of the high, Contraction) for every swing high -> next swing
+    low pair. Average volume via cumulative sums (NaN-aware), computed once."""
+    v = np.where(np.isnan(vol), 0.0, vol)
+    n = (~np.isnan(vol)).astype(float)
+    cv, cn = np.concatenate([[0.0], np.cumsum(v)]), np.concatenate([[0.0], np.cumsum(n)])
     out = []
-    for k in range(start, len(piv) - 1):
+    for k in range(len(piv) - 1):
         h, l = piv[k], piv[k + 1]
         if h.kind == 'H' and l.kind == 'L':
-            v = vol[h.i:l.i + 1]
-            out.append(Contraction(h, l, (h.price - l.price) / h.price * 100,
-                                   float(np.nanmean(v)) if len(v) else np.nan))
+            cnt = cn[l.i + 1] - cn[h.i]
+            avg = (cv[l.i + 1] - cv[h.i]) / cnt if cnt else np.nan
+            out.append((k, Contraction(h, l, (h.price - l.price) / h.price * 100, float(avg))))
     return out
 
 
@@ -140,9 +144,10 @@ def detect(df: pd.DataFrame, date=None, preset: str = config.VCP_DEFAULT_PRESET)
     """Run the detector on one ticker's daily OHLCV up to `date`."""
     p = config.VCP_PRESETS[preset]
     d = df.loc[:pd.Timestamp(date)] if date is not None else df
-    d = d.dropna(subset=['High', 'Low', 'Close'])
-    full = d
     max_bars = int(p['max_weeks'] * 5)
+    pre = int(p.get('thrust_bars', 0)) + 60            # bars before the window (thrust check)
+    d = d.iloc[-(max_bars + pre):].dropna(subset=['High', 'Low', 'Close'])
+    full = d
     d = d.iloc[-max_bars:]
     res = VCPResult(found=False, preset=preset)
     if len(d) < p['min_weeks'] * 5:
@@ -164,9 +169,10 @@ def detect(df: pd.DataFrame, date=None, preset: str = config.VCP_DEFAULT_PRESET)
         return res
     # every candidate is one reading of the chart; keep the best fit:
     # all checks pass -> the longest base; else the most checks passed (then the longest)
+    allc = _all_contractions(piv, vol)
     best = None
     for k in cands:
-        r = _evaluate(piv, k, d, vol, p, preset, full)
+        r = _evaluate(piv, k, d, [c for j, c in allc if j >= k], p, preset, full)
         score = (r.found, sum(ok for _n, ok, _d in r.checks), r.weeks or 0)
         if best is None or score > best[0]:
             best = (score, r)
@@ -186,12 +192,12 @@ def _thrust(full: pd.DataFrame, start: pd.Timestamp, p: dict) -> tuple[bool, str
     return bool(ok), f'start-bar volume {vx:.1f}× · {gain:.0f}% in {p["thrust_bars"]} bars'
 
 
-def _evaluate(piv: list, k: int, d: pd.DataFrame, vol: np.ndarray, p: dict, preset: str,
+def _evaluate(piv: list, k: int, d: pd.DataFrame, contr: list, p: dict, preset: str,
               full: pd.DataFrame) -> VCPResult:
-    """The checks for a base that starts at swing high piv[k]."""
+    """The checks for a base that starts at swing high piv[k] (`contr` = its
+    contractions)."""
     res = VCPResult(found=False, preset=preset)
     res.close = float(d['Close'].iloc[-1])
-    contr = _contractions(piv, k, vol)
     if not contr:
         res.checks.append(('base found', False, 'no pullback after the high yet'))
         return res

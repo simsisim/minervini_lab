@@ -1,0 +1,16 @@
+{
+  "name": "VCP detector (tight_flag)",
+  "category": "VCP structure",
+  "type": "detector",
+  "preset": "tight_flag",
+  "description": "Short, shallow pause after a strong move to a new high (1.5\u20136 weeks, pullbacks \u2264 12%, level or shrinking); pivot = top of the flag. TGTX 2026-11-24. Settings: config.VCP_PRESETS; notes/vcp.md \u00a7C.",
+  "benchmark": "^GSPC",
+  "blocks": [
+    {
+      "name": "contraction detector: tight_flag",
+      "mode": "all",
+      "enabled": true,
+      "conditions": []
+    }
+  ]
+}

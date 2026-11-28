@@ -175,8 +175,12 @@ high since the start), not the last contraction's high. Not O'Neil's "high
 tight flag" (that needs ~100% in < 8 weeks first). Known trades:
 `notes/calibration.md`.
 
-Stage 2: recipe operands (contractions, last depth, distance to pivot, found)
-in their own category "VCP structure" + history. Stage 3 = 3.2 pivot & entry.
+Stage 2 (built): each preset is a recipe in category **"VCP structure"**
+(`recipes/vcp_detector_<preset>.json`, `"type": "detector"`) — usable in
+Pick recipes → Combine (with footprint and distance-to-pivot columns), in the
+VCP recipes view and in the daily history. Settings stay in
+`config.VCP_PRESETS`; editing one rebuilds that preset's history. Stage 3 =
+3.2 pivot & entry.
 
 ### Original design
 

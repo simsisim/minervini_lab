@@ -282,9 +282,35 @@ def _compare(left: pd.Series, op: str, right: pd.Series, pct: float) -> pd.Serie
     return r & left.notna() & right.notna()
 
 
+def is_detector(recipe: dict) -> bool:
+    return recipe.get('type') == 'detector'
+
+
+def _evaluate_detector(recipe: dict, ctx: Context) -> pd.DataFrame:
+    """A 'VCP structure' recipe: run the contraction detector (sepa/vcp.py)
+    with `recipe['preset']` on every ticker. One block (b0) = found."""
+    from sepa import vcp
+    rows = {}
+    for t in ctx.tickers:
+        df = pd.DataFrame({k.capitalize(): ctx.d[k][t] for k in ('open', 'high', 'low', 'close', 'volume')})
+        if pd.isna(df['Close'].iloc[-1]):              # no bar on the evaluation date
+            rows[t] = {'b0': False, 'footprint': None, 'pivot': np.nan, 'pct_to_pivot': np.nan}
+            continue
+        r = vcp.detect(df.dropna(subset=['Close']), ctx.date, recipe['preset'])
+        rows[t] = {'b0': bool(r.found), 'footprint': r.footprint if r.contractions else None,
+                   'pivot': r.pivot if r.pivot else np.nan,
+                   'pct_to_pivot': r.pct_to_pivot if r.pivot else np.nan}
+    out = pd.DataFrame.from_dict(rows, orient='index')
+    out.index.name = 'ticker'
+    out['pass'] = out['b0'].astype(bool)
+    return out
+
+
 def evaluate(recipe: dict, ctx: Context) -> pd.DataFrame:
     """One row per ticker: `pass`, per block `b{i}`, per condition `b{i}c{j}`
     (+ `_l` / `_r` values). Disabled blocks are reported but not required."""
+    if is_detector(recipe):
+        return _evaluate_detector(recipe, ctx)
     ctx.set_benchmark(recipe.get('benchmark') or config.RS_BENCHMARK)
     out = pd.DataFrame(index=ctx.tickers)
     out.index.name = 'ticker'

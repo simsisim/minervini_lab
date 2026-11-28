@@ -41,6 +41,8 @@ def fingerprint(recipe: dict) -> str:
     r = rc.clean(recipe)
     r.pop('description', None)
     r.pop('category', None)
+    if rc.is_detector(r):                       # preset settings live in config.py
+        r['preset_settings'] = config.VCP_PRESETS[r['preset']]
     return hashlib.sha1(json.dumps(r, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -110,7 +112,12 @@ def update(profile: str = config.DEFAULT_PROFILE, upto: str | None = None,
     mcap = data.load_universe().set_index('symbol')['market_cap']
 
     new = {n: {} for n in todo}
-    for i, d in enumerate(all_dates):
+    rules = {n: v for n, v in todo.items() if not rc.is_detector(v[0])}
+    detectors = {n: v for n, v in todo.items() if rc.is_detector(v[0])}
+
+    # rule recipes: one Context per bar (indicator matrices shared by all recipes)
+    rule_dates = sorted({d for _r, _h, ds in rules.values() for d in ds})
+    for i, d in enumerate(rule_dates):
         qd = [t for t in qual.columns[qual.loc[d]] if t in m['close'].columns]
         if not qd:
             continue
@@ -118,11 +125,34 @@ def update(profile: str = config.DEFAULT_PROFILE, upto: str | None = None,
         static = pd.DataFrame({'rs': rs_hist.loc[d].reindex(qd) if d in rs_hist.index else None,
                                'market_cap': mcap.reindex(qd)}, index=qd)
         ctx = rc.Context(sub, d, static)
-        for n, (recipe, _h, dates) in todo.items():
+        for n, (recipe, _h, dates) in rules.items():
             if d in dates:
                 new[n][d] = rc.evaluate(recipe, ctx)['pass']
         if verbose and (i + 1) % 25 == 0:
-            print(f'  {i + 1}/{len(all_dates)} bars  ({time.time() - t0:.0f}s)')
+            print(f'  rules {i + 1}/{len(rule_dates)} bars  ({time.time() - t0:.0f}s)')
+
+    # detector recipes: one price frame per ticker, reused for every bar and preset
+    if detectors:
+        from sepa import vcp
+        det_dates = sorted({d for _r, _h, ds in detectors.values() for d in ds})
+        qsub = qual.loc[det_dates]
+        cols = [t for t in qsub.columns[qsub.any(axis=0)] if t in m['close'].columns]
+        for j, t in enumerate(cols):
+            f = pd.DataFrame({k.capitalize(): m[k][t] for k in m}).dropna(subset=['Close'])
+            for d in qsub.index[qsub[t]]:
+                if d not in f.index:
+                    continue
+                for n, (recipe, _h, dates) in detectors.items():
+                    if d in dates:
+                        new[n].setdefault(d, {})[t] = vcp.detect(f, d, recipe['preset']).found
+            if verbose and (j + 1) % 200 == 0:
+                print(f'  detectors {j + 1}/{len(cols)} tickers  ({time.time() - t0:.0f}s)')
+        for n, (_r, _h, dates) in detectors.items():           # qualified, no bar -> False
+            for d in dates:
+                qd = [t for t in qual.columns[qual.loc[d]] if t in m['close'].columns]
+                row = pd.Series(False, index=qd)
+                row.update(pd.Series(new[n].get(d, {}), dtype=bool))
+                new[n][d] = row
 
     done = {}
     for n, (recipe, hist, dates) in todo.items():

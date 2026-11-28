@@ -62,6 +62,7 @@ def _seed_block(b: dict) -> dict:
 def load_into_state(recipe: dict):
     SS['rcp_struct'] = {'name': recipe['name'], 'description': recipe.get('description', ''),
                         'category': recipe.get('category', ''),
+                        'extra': {k: recipe[k] for k in ('type', 'preset') if k in recipe},
                         'blocks': [_seed_block(b) for b in recipe['blocks']]}
     SS['rcp_bench'] = recipe.get('benchmark') or rc.config.RS_BENCHMARK
 
@@ -99,6 +100,7 @@ def current() -> dict:
            'benchmark': SS.get('rcp_bench') or rc.config.RS_BENCHMARK, 'blocks': blocks}
     if s.get('category'):
         out['category'] = s['category']
+    out.update(s.get('extra', {}))
     return out
 
 

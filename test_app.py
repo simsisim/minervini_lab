@@ -323,6 +323,8 @@ if lead_h is not None and pd.Timestamp(latest['date']) in lead_h.index:
 
 # VCP contraction detector (3.C)
 from sepa import vcp  # noqa: E402
+from sepa import data as sdata  # noqa: E402
+import config  # noqa: E402
 zz = vcp.zigzag(np.array([10, 11, 12, 11.3, 11.0, 11.6, 12.5, 12.0]),
                 np.array([10, 11, 12, 11.3, 11.0, 11.6, 12.5, 12.0]), 5.0)
 check('zig-zag: 5% swings only, last swing unconfirmed',
@@ -357,6 +359,32 @@ for row in calibrate.cases().itertuples():
           bool(hit), ', '.join(hit) or 'no preset')
 tf = vcp.detect(synth, preset='tight_flag')
 check('tight_flag preset does not take a 19-week VCP (max 6 weeks)', not tf.found)
+
+# contraction detector as recipes ("VCP structure")
+check('VCP structure category has the 4 detector presets',
+      set(rc.categories().get('VCP structure', [])) == {f'VCP detector ({p})'
+                                                       for p in config.VCP_PRESETS})
+tf_rec = rc.load('VCP detector (tight_flag)')
+_r, tf_res, _ = run_recipe.run('VCP detector (tight_flag)', latest['date'], latest['profile'],
+                               'qualified', verbose=False)
+direct = {t for t in run.index[run['qualified']]
+          if vcp.detect(sdata.load_daily(t), latest['date'], 'tight_flag').found}
+check('detector recipe == running the detector directly',
+      set(tf_res.index[tf_res['pass']]) == direct, f'{len(direct)}')
+at = boot('Qualified')
+at.session_state['qp_inc_VCP structure'] = ['VCP detector (tight_flag)']
+at.run()
+heads = ' '.join(x.value for x in at.subheader)
+check('Qualified: pick a detector recipe', not at.exception
+      and f'Qualified — {len(direct)} of' in heads, heads)
+at = boot('VCP recipes')
+at.selectbox(key='rcp_sel').set_value('VCP detector (tight_flag)').run()
+heads = ' '.join(x.value for x in at.subheader)
+check('VCP recipes view: detector recipe, no editor', not at.exception
+      and f'VCP detector (tight_flag) — {len(direct)} pass' in heads
+      and not any(e.label.startswith('Edit conditions') for e in at.expander), heads)
+at.radio(key='view').set_value('Ticker').run()
+check('Ticker view with a detector recipe selected', not at.exception)
 
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

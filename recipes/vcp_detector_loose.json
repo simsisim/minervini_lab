@@ -1,0 +1,16 @@
+{
+  "name": "VCP detector (loose)",
+  "category": "VCP structure",
+  "type": "detector",
+  "preset": "loose",
+  "description": "VCP, loose reading: 2\u20138 contractions, first \u2265 8%, last \u2264 15%, no volume test. Settings: config.VCP_PRESETS; notes/vcp.md \u00a7C.",
+  "benchmark": "^GSPC",
+  "blocks": [
+    {
+      "name": "contraction detector: loose",
+      "mode": "all",
+      "enabled": true,
+      "conditions": []
+    }
+  ]
+}

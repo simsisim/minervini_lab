@@ -51,7 +51,7 @@ Views, in build order:
 - [x] **2.12 Recipe history + daily routine** — `daily.py` = run_qualifier → recipe history (every saved recipe on each missing bar, on that bar's qualified list; rebuilt when a recipe is edited; default backfill 126 bars) → `results/<date>/recipes_<profile>.csv`. RS percentile history saved by run_qualifier (`results/history/rs.parquet`). App: “Flagged within the last N bars” in Qualified (k/N + last flagged columns), Recipe history strip in the Ticker view. 2026-11-25: history == live for all 4 built-ins; RS line leads price 43 today, 234 within 5 bars
 
 App: `streamlit run app.py` (`sepa/explore.py` = data + figures, `app.py` = page);
-`python3 test_app.py` = AppTest smoke + data checks (72 checks, 2026-11-28 all pass).
+`python3 test_app.py` = AppTest smoke + data checks (77 checks, 2026-11-28 all pass).
 
 ### Phase 2 — ideas noted while building (not planned yet)
 - [ ] Save notes / tags per ticker (watch, reject, why)
@@ -74,7 +74,8 @@ Recipes are awareness tools for a human check, not "the" VCP (Minervini judges b
   - [x] calibration: `notes/calibration.csv` (known trades) + `calibrate.py` + one test per case. TGTX 2026-11-24 (Minervini on X, reported by the user): only tight_flag finds it on 11-23, pivot 68.03 = buy point
   - [ ] more calibration cases (user collects Minervini's posted buys)
   - [ ] calibrate by eye on 10–20 qualifiers (loose list 2026-11-25: VRNS, AVPT, FA, HGTY, MSGS, QNST, ROP, LLY, PAG, DXCM, JLL, WAB, ZYME …; default: EXPD)
-  - [ ] stage 2: recipe operands + category "VCP structure" + history
+  - [x] stage 2: detector presets as recipes, category **"VCP structure"** (`recipes/vcp_detector_*.json`, type `detector`) — Pick recipes (footprint + to-pivot columns), VCP recipes view (no editor; settings in config), Ticker recipe check, history in daily.py (one-time backfill ~9 min for 4 presets × 126 bars; daily a few seconds; a preset change in config rebuilds that preset's history). Detector ~2 ms per ticker-day after a speed-up
+  - [ ] editable detector settings in the app (sliders + Save as), once calibration shows which matter
 - [ ] **3.D Compare + review** — one table with a column per recipe, sorted by how many flag a ticker; review marks ✅ / ❌ / 🤔 in `reviews/reviews.csv`
 - [ ] **3.2 Pivot & entry** — from 3.C
 - [ ] **3.3 Stop & risk** — stop below the last contraction low, risk %, position size

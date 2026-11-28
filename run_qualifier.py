@@ -15,6 +15,7 @@ Writes (results/ is git-ignored):
     results/<date>/funnel_<profile>.csv         universe -> each criterion -> qualified
     results/history/mask_<profile>.parquet      every date x ticker: criteria bitmask
                                                 (bit k-1 = criterion k; 255 = qualified)
+    results/history/rs.parquet                  every date x ticker: RS percentile
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ STALE_WARN = 0.20      # warn when more than this share of tickers has no bar on
 
 
 def main(argv=None):
+    """CLI entry; returns the evaluated date (YYYY-MM-DD) — used by daily.py."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--as-of', help='evaluate on this date (YYYY-MM-DD); default: latest bar')
     ap.add_argument('--profile', default=config.DEFAULT_PROFILE, choices=sorted(config.PROFILES))
@@ -81,9 +83,11 @@ def main(argv=None):
     f_det = day_dir / f'qualifier_{args.profile}.csv'
     f_fun = day_dir / f'funnel_{args.profile}.csv'
     f_mask = hist_dir / f'mask_{args.profile}.parquet'
+    f_rs = hist_dir / 'rs.parquet'
     out.round(3).to_csv(f_det)
     fun.to_csv(f_fun, index=False)
     mask.to_parquet(f_mask)
+    inp.rs.astype('float32').to_parquet(f_rs)           # RS percentile, every date (recipe history)
 
     live = out[out['status'] != 'stale']
     quald = out[out['qualified']]
@@ -95,6 +99,7 @@ def main(argv=None):
           f'short history: {int((out["status"] == "short_history").sum())}')
     print(f'\nwrote {f_det.relative_to(config.LAB_ROOT)}, {f_fun.relative_to(config.LAB_ROOT)}, '
           f'{f_mask.relative_to(config.LAB_ROOT)}   ({time.time() - t0:.0f}s)')
+    return f'{date:%Y-%m-%d}'
 
 
 if __name__ == '__main__':

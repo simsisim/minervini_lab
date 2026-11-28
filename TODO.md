@@ -48,9 +48,10 @@ Views, in build order:
 - [x] **2.10 RS line + benchmark panel** — Ticker view: benchmark candles + 50/200-day SMAs on top; close ÷ S&P 500 (^GSPC) or Nasdaq 100 (^NDX), its 50-day SMA, 52-week-high dots (big = RS line high while price is not: "RS leads"), summary (high today, last high, distance, 1m/3m trend). `sepa/rsline.py`. 2026-11-25: 80 of 449 qualifiers at an RS-line 52w high, 43 of them ahead of price
   - [x] RS-line operands in recipes (RS line, RS line High(n), RS line SMA(n), Highest Close(n); benchmark per recipe) + built-ins **RS line leads price** (43 on 2026-11-25), **RS line uptrend** (420)
 - [x] **2.11 Pick recipes → Combine in the Qualified view** — after the Filters: category chips, Include / Exclude (NOT), All (AND) / Any (OR), counts per recipe, ✓ column per included recipe; recipes run only on the filtered tickers (dashboard-screener "Combine screens" style, one level)
+- [x] **2.12 Recipe history + daily routine** — `daily.py` = run_qualifier → recipe history (every saved recipe on each missing bar, on that bar's qualified list; rebuilt when a recipe is edited; default backfill 126 bars) → `results/<date>/recipes_<profile>.csv`. RS percentile history saved by run_qualifier (`results/history/rs.parquet`). App: “Flagged within the last N bars” in Qualified (k/N + last flagged columns), Recipe history strip in the Ticker view. 2026-11-25: history == live for all 4 built-ins; RS line leads price 43 today, 234 within 5 bars
 
 App: `streamlit run app.py` (`sepa/explore.py` = data + figures, `app.py` = page);
-`python3 test_app.py` = AppTest smoke + data checks (57 checks, 2026-11-28 all pass).
+`python3 test_app.py` = AppTest smoke + data checks (65 checks, 2026-11-28 all pass).
 
 ### Phase 2 — ideas noted while building (not planned yet)
 - [ ] Save notes / tags per ticker (watch, reject, why)

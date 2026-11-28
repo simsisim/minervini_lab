@@ -34,6 +34,15 @@ minervini_lab/
 
 ## Run
 
+Every day, after downloadData_v1 has updated:
+
+```bash
+python3 daily.py                               # qualifier + recipe history + today's recipes (~2–3 min)
+python3 daily.py --as-of 2026-11-25            # a past bar (e.g. while the download is still running)
+```
+
+Single steps:
+
 ```bash
 python3 run_qualifier.py                       # Trend Template, latest bar, whole universe (~75 s)
 python3 run_qualifier.py --as-of 2026-11-25    # a past date (use when the download is mid-way)

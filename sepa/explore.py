@@ -268,3 +268,18 @@ def qualified_figure(qot: pd.DataFrame) -> go.Figure:
     fig.update_yaxes(title_text='count', secondary_y=False)
     fig.update_yaxes(title_text='%', secondary_y=True)
     return fig
+
+
+def recipe_history_figure(h: pd.DataFrame, bars: int = 126) -> go.Figure:
+    """Strip: one row per recipe, one column per bar; 1 flagged, 0 qualified
+    but not flagged, blank = not qualified that day."""
+    h = h.iloc[-bars:]
+    z = h.astype('float').T
+    fig = go.Figure(go.Heatmap(
+        x=h.index, y=list(z.index), z=z.to_numpy(), zmin=0, zmax=1, xgap=1, ygap=2,
+        colorscale=[[0, '#e8ecef'], [1, GREEN]], showscale=False,
+        hovertemplate='%{x|%Y-%m-%d}<br>%{y}: %{z}<extra></extra>'))
+    fig.update_xaxes(rangebreaks=[dict(bounds=['sat', 'mon'])])
+    fig.update_layout(height=60 + 34 * len(z), margin=dict(l=10, r=10, t=10, b=10),
+                      yaxis=dict(autorange='reversed', tickfont_size=10))
+    return fig

@@ -287,5 +287,39 @@ at.radio(key='view').set_value('Qualified').run()
 heads2 = ' '.join(x.value for x in at.subheader)
 check('recipe picks survive a view switch', not at.exception and heads2 == heads, heads2)
 
+# recipe history (daily.py)
+from sepa import recipe_history as rh  # noqa: E402
+lead_h, lead_meta = rh.load('RS line leads price', latest['profile'])
+check('recipe history exists and is current', lead_h is not None
+      and rh.is_current('RS line leads price', latest['profile']))
+if lead_h is not None and pd.Timestamp(latest['date']) in lead_h.index:
+    for n in (rc.DEFAULT, 'RS line leads price'):
+        h, _m = rh.load(n, latest['profile'])
+        _r, live, _ = run_recipe.run(n, latest['date'], latest['profile'], 'qualified', verbose=False)
+        hist_today = set(h.columns[h.loc[pd.Timestamp(latest['date'])].fillna(False).astype(bool)])
+        check(f'history on {latest["date"]} == live evaluation: {n}',
+              hist_today == set(live.index[live['pass']]), f'{len(hist_today)}')
+    check('history is NA where the ticker was not qualified',
+          bool(lead_h.loc[pd.Timestamp(latest['date'])].isna().sum() > 0))
+    edited = rc.load('RS line leads price')
+    edited['blocks'][1]['conditions'][1]['pct'] = 10.0
+    check('fingerprint changes when a recipe is edited',
+          rh.fingerprint(edited) != lead_meta['fingerprint'])
+    check('update() is a no-op when history is up to date',
+          rh.update(latest['profile'], upto=latest['date'], verbose=False) == {})
+    fw = rh.flagged_within(lead_h, latest['date'], 5)
+    q_idx = run.index[run['qualified']]
+    exp5 = int((fw['days_flagged'].reindex(q_idx).fillna(0) > 0).sum())
+    at = boot('Qualified')
+    at.session_state['qp_inc_RS line'] = ['RS line leads price']
+    at.session_state['qp_days'] = 5
+    at.run()
+    heads = ' '.join(x.value for x in at.subheader)
+    check('Qualified: flagged within last 5 bars == history count', not at.exception
+          and f'Qualified — {exp5} of' in heads, f'{exp5}; {heads}')
+    at = boot('Ticker', 'TGTX')
+    check('Ticker view shows the recipe history strip', not at.exception
+          and 'Recipe history' in [x.value for x in at.subheader])
+
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

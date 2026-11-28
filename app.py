@@ -18,6 +18,7 @@ from sepa import explore as ex
 from sepa import data as sdata
 from sepa import filters as flt
 from sepa import recipe_ui as rui
+from sepa import recipe_history as rh
 from sepa import recipes as rc
 from sepa import rsline
 from sepa import tradingview as tv
@@ -87,6 +88,25 @@ def _recipe_eval(recipe_json, date, profile, source):
     ctx = rc.Context(_recipe_matrices(date, profile, source), date, r[['rs', 'market_cap']],
                      recipe.get('benchmark') or config.RS_BENCHMARK)
     return rc.evaluate(recipe, ctx)
+
+
+def _hist_file_stamp(name, profile):
+    f = rh.hist_dir(profile) / f'{rc._slug(name)}.parquet'
+    return f.stat().st_mtime if f.exists() else 0
+
+
+@st.cache_data(max_entries=32)
+def _recipe_hist(name, profile, _stamp):
+    """(history frame, is current) — `_stamp` = file mtime, so a new daily
+    run is picked up without restarting the app."""
+    h, meta = rh.load(name, profile)
+    if h is None:
+        return None, False
+    return h, meta.get('fingerprint') == rh.fingerprint(rc.load(name))
+
+
+def recipe_hist(name):
+    return _recipe_hist(name, profile, _hist_file_stamp(name, profile))
 
 
 @st.cache_data(max_entries=64)
@@ -329,12 +349,33 @@ def pick_recipes(tickers: list):
         if not (include or exclude):
             st.caption('No recipe picked — the table shows every ticker left after the Filters.')
             return None
+        st.session_state.setdefault('qp_days', 1)
+        days = st.slider('Flagged within the last N bars', 1, 20, key='qp_days',
+                         help='1 = flagged on this bar (live). N > 1 uses the recipe history '
+                              'written by daily.py: a stock counts if the recipe flagged it on '
+                              'any of the last N bars (while it was qualified).')
+        hits = pd.DataFrame(index=pd.Index(tickers, name='ticker'))
+        recent = {}                      # name -> flagged_within frame (N > 1 only)
+        no_hist = []
         with st.spinner('Evaluating recipes…'):
-            hits = pd.DataFrame(index=pd.Index(tickers, name='ticker'))
             for n in dict.fromkeys(include + exclude):
                 rj = _json.dumps(rc.clean(rc.load(n)), sort_keys=True)
                 res = _recipe_eval_subset(rj, date, profile, tuple(tickers))
-                hits[n] = res['pass'].reindex(hits.index, fill_value=False).astype(bool)
+                today = res['pass'].reindex(hits.index, fill_value=False).astype(bool)
+                h, current = recipe_hist(n) if days > 1 else (None, False)
+                if days > 1 and h is not None and current and pd.Timestamp(date) in h.index:
+                    fw = rh.flagged_within(h, date, days).reindex(hits.index)
+                    recent[n] = fw
+                    hits[n] = fw['days_flagged'].fillna(0).gt(0) | today
+                else:
+                    if days > 1:
+                        no_hist.append(n)
+                    hits[n] = today
+        if no_hist:
+            st.warning('No up-to-date history for ' + ', '.join(f'`{n}`' for n in no_hist)
+                       + f' on {date} — using this bar only. Run `python3 daily.py'
+                       + (f' --as-of {date}' if date != ex.available_runs()['date'].iloc[0] else '')
+                       + '` to build it.')
         mode = st.session_state['qp_mode']
         if include:
             inc = hits[include]
@@ -353,7 +394,7 @@ def pick_recipes(tickers: list):
         c1.markdown(expr)
         c1.markdown(f'→ **{int(m.sum())}** of {len(tickers)} tickers')
         c1.button('Clear all recipes', key='qp_clear', on_click=_clear)
-    return m, hits, include, expr
+    return m, hits, include, expr, recent, days
 
 
 PANEL_MASK = None
@@ -422,6 +463,10 @@ def how_it_works(view: str):
             'the VCP recipes view) as Include or Exclude (NOT); Match = All (AND) or Any (OR). '
             'Recipes run only on the tickers left after the Filters. The table gets a ✓ column '
             'per included recipe, so with Any (OR) you see which recipe flagged which stock',
+            '<b>Flagged within the last N bars</b> — N = 1: this bar only. N &gt; 1: from the '
+            'recipe history (<code>daily.py</code>): each saved recipe evaluated on every past '
+            'bar on that bar’s qualified list; columns show “k/N” days flagged and the last '
+            'flagged date. A one-day dip no longer removes a stock',
             export, data_src]),
         'Near misses': ('ℹ️ How Near misses are built', [
             universe,
@@ -505,7 +550,7 @@ if view == 'Qualified':
     n_filt = len(df)
     picked = pick_recipes(df.index.tolist())
     if picked is not None:
-        pmask, phits, pinc, _expr = picked
+        pmask, phits, pinc, _expr, precent, pdays = picked
         df = df[pmask.reindex(df.index, fill_value=False).to_numpy()]
     cols = ['description', 'sector', 'industry', 'rs', 'streak_days', 'qualified_since',
             'close', 'v6_above_52w_low', 'v7_from_52w_high', *mlab]
@@ -521,8 +566,15 @@ if view == 'Qualified':
         out['ADV $M'] = out['ADV $M'] / 1e6
     out['since'] = out['since'].dt.strftime('%Y-%m-%d')
     if picked is not None:
-        for n in reversed(pinc):               # one ✓ column per included recipe
-            out.insert(4, n, phits[n].reindex(out.index).map({True: '✓', False: ''}))
+        for n in reversed(pinc):               # one column per included recipe
+            if n in precent:                   # N > 1: days flagged k/N + last flagged
+                fw = precent[n].reindex(out.index)
+                out.insert(4, f'{n} · last',
+                           fw['last_flagged'].dt.strftime('%m-%d').fillna(''))
+                out.insert(4, n, fw['days_flagged'].fillna(0).astype(int)
+                           .map(lambda k: f'{k}/{pdays}' if k else ''))
+            else:
+                out.insert(4, n, phits[n].reindex(out.index).map({True: '✓', False: ''}))
     st.subheader(f'Qualified — {len(out)}' + (f' of {n_q}' if len(out) != n_q else ''))
     steps = [f'{n_q} qualified']
     if n_filt != n_q:
@@ -806,3 +858,15 @@ elif view == 'Ticker':
         st.dataframe(exp[['block', '✓', 'condition', 'left', 'right']]
                      .style.format({'left': '{:,.4g}', 'right': '{:,.4g}'}, na_rep='—'),
                      hide_index=True, use_container_width=True)
+
+    # ---- recipe history: which recipe flagged this stock on which bar
+    rows = {}
+    for n in rc.builtin_names() + rc.user_names():
+        h, _cur = recipe_hist(n)
+        if h is not None and t in h.columns:
+            rows[n] = h[t].loc[:pd.Timestamp(date)]
+    if rows:
+        st.subheader('Recipe history')
+        st.plotly_chart(ex.recipe_history_figure(pd.DataFrame(rows)), use_container_width=True)
+        st.caption('Each saved recipe on each bar (from daily.py): green = flagged, light = '
+                   'qualified but not flagged, blank = not qualified that day.')

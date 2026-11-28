@@ -14,9 +14,12 @@ the end. Decisions agreed 2026-11-28:
 ## Phase 1 — Qualifier (Trend Template)
 
 - [x] **1.0 Spec** — `notes/trend_template.md` (rules, formulas, margins, profiles, edge cases)
-- [ ] **1.1 Skeleton** — `config.py` (data paths relative, parameters per profile), `sepa/` package
-- [ ] **1.2 Data** — `sepa/data.py`: universe + daily bars → wide Date×ticker matrices; ragged-end report (stale tickers)
-- [ ] **1.3 Indicators** — `sepa/indicators.py`: SMA, rolling hi/lo, slope, IBD RS percentile
+- [x] **1.1 Skeleton** — `config.py` (data paths relative, parameters per profile), `sepa/` package
+- [x] **1.2 Data** — `sepa/data.py`: universe + daily bars → wide Date×ticker matrices; ragged-end report (stale tickers)
+- [x] **1.3 Indicators** — `sepa/indicators.py`: SMA, rolling hi/lo, slope, IBD RS percentile
+  - verified 2026-11-28 vs dashboard loader/indicators on the full universe:
+    Close, SMA200, 52w high, slope identical where both had data; RS differed
+    only because the live download added 60 tickers' 11-27 bar between runs.
 - [ ] **1.4 Engine** — `sepa/qualifier.py`: per criterion value / margin / pass, for **every date**
 - [ ] **1.5 Batch** — `run_qualifier.py [--as-of DATE] [--profile minimum|book]` →
   - `results/<date>/qualifier_latest.csv` (full detail, latest day)

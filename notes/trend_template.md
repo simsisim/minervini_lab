@@ -61,13 +61,20 @@ threshold, in %; positive = passes with room) and **pass**.
   Lab and dashboard must load the same universe or RS (and crit. 8) will differ.
 - **Ragged last date**: tickers whose file ends before the evaluation date
   must not be forward-filled into a fake bar. Evaluate *as of* a chosen
-  date; tickers without a bar on it are reported as `stale`, excluded from
-  qualification (but kept in the RS universe? — **decide**: dashboard
-  behaviour to be checked during the compare step).
+  date; tickers without a bar on it are reported as `stale`. They are NaN on
+  that date, so they are excluded from qualification **and from the RS
+  percentile rank** (pandas `rank` skips NaN) — checked 2026-11-28, this is
+  exactly the dashboard's behaviour.
+- **Bad prices**: VATE, CBIO, DEC have Close <= 0 in early history
+  (2020–2023, likely split back-adjustment). `slope_pct` flips sign when the
+  old value is negative; `rising_segments` compares levels and is unaffected.
+  Lab keeps the dashboard behaviour for now (no masking) so the compare step
+  matches; revisit when building the history view.
 - **Splits/adjustments**: we trust the downloaded prices as adjusted.
 
 ## Open questions
 
-- [ ] Ragged date handling for RS universe — match dashboard (check in compare step).
+- [x] Ragged date handling for RS universe — stale tickers drop out of the rank, same as dashboard.
+- [ ] Mask Close <= 0 as NaN in the loader? (3 tickers, historic dates only.)
 - [ ] Should `book` crit. 6 require 100%+? (Book says "many of the best", not a rule → keep as display only.)
 - [ ] Liquidity/price floor before the template (e.g. close ≥ $10, avg $-volume)? Minervini doesn't list one in the template; dashboard doesn't either.

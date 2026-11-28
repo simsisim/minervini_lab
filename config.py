@@ -38,6 +38,10 @@ MIN_BARS = 210            # fewer bars -> reported as short history
 IBD_RS_LOOKBACKS = (63, 126, 189, 252)
 IBD_RS_WEIGHTS = (0.4, 0.2, 0.2, 0.2)
 
+# RS line (stock close / benchmark close) — Ticker view
+RS_BENCHMARKS = {'S&P 500': '^GSPC', 'Nasdaq 100': '^NDX'}
+RS_BENCHMARK = '^GSPC'
+
 # ------------------------------------------- Trend Template profiles -----
 # Spec: notes/trend_template.md. `minimum` == dashboard-screener's
 # src/leaders/minervini.py (so the compare step lines up row by row).

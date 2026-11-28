@@ -19,6 +19,7 @@ from sepa import data as sdata
 from sepa import filters as flt
 from sepa import recipe_ui as rui
 from sepa import recipes as rc
+from sepa import rsline
 from sepa import tradingview as tv
 
 st.set_page_config(page_title='Minervini lab', layout='wide')
@@ -27,7 +28,7 @@ st.set_page_config(page_title='Minervini lab', layout='wide')
 # (e.g. the filter panel or the recipe editor while the Ticker view is open).
 # Re-assigning the keys at the top of every run keeps them (documented
 # workaround), so switching views never loses filters or recipe edits.
-_PERSIST = ('rc_', 'rb_', 'sel_', 'f_', 'custslider_', 'rcp_')
+_PERSIST = ('rc_', 'rb_', 'sel_', 'f_', 'custslider_', 'rcp_', 'rs_bench')
 _NOT_SETTABLE = ('_del', '_add')            # buttons: cannot be set via session state
 for _k in list(st.session_state.keys()):
     if (str(_k).startswith(_PERSIST) and not str(_k).endswith(_NOT_SETTABLE)
@@ -57,6 +58,11 @@ def _funnel(date, profile):
 @st.cache_data
 def _mask(profile):
     return ex.load_mask(profile)
+
+
+@st.cache_data
+def _bench(symbol):
+    return rsline.benchmark_close(symbol)
 
 
 @st.cache_data
@@ -387,6 +393,11 @@ def how_it_works(view: str):
             'Minervini looks for leaders in groups: many qualifiers <i>and</i> a high share',
             'The Filters panel is not applied here (shares need the whole universe)', export]),
         'Ticker': ('ℹ️ How the Ticker view works', [
+            '<b>RS line</b> — the stock’s close ÷ the benchmark’s close (S&amp;P 500 = ^GSPC or '
+            'Nasdaq 100 = ^NDX), day by day. Not the RS percentile: the line compares this stock '
+            'with the index over time. Minervini: it should trend up and ideally make a new high '
+            'as the stock leaves its base — often <i>before</i> the price does (big blue dots). '
+            '52-week = 252 bars; “above its 50-day average” = RS line vs its own 50-bar SMA',
             f'<b>Checklist</b> — the {p["min_pass"]} criteria for {date}: value (%, RS = '
             'percentile) and margin = distance from the threshold',
             '<b>Chart</b> — daily candles, simple moving averages of the close (50 / 150 / 200); '
@@ -631,18 +642,44 @@ elif view == 'Ticker':
                      .format({'value': '{:.1f}', 'margin': '{:+.1f}'}, na_rep='—'),
                      hide_index=True, use_container_width=True, height=330)
         st.caption('value: % (RS: percentile). margin: distance to the threshold.')
+        bench_name = st.radio('RS line vs', list(config.RS_BENCHMARKS), horizontal=True,
+                              key='rs_bench')
+        df = _ticker_frame(t, profile, date)
+        bclose = _bench(config.RS_BENCHMARKS[bench_name])
+        rsf = (rsline.rs_frame(df['Close'], bclose.loc[:pd.Timestamp(date)])
+               if df is not None and bclose is not None else None)
+        if rsf is not None:
+            sm = rsline.summary(rsf)
+            if sm:
+                yn = lambda b: '✅' if b else '❌'                     # noqa: E731
+                pct = lambda v: '—' if v is None or pd.isna(v) else f'{v:+.1f}%'  # noqa: E731
+                last_nh = (f'{sm["last_new_high"]:%Y-%m-%d} ({sm["bars_since_new_high"]} bars ago)'
+                           if sm['last_new_high'] is not None else 'none in the data')
+                st.markdown(
+                    f'**RS line vs {bench_name}**  \n'
+                    f'{yn(sm["new_high_today"])} 52-week high today'
+                    + (' — **ahead of price** 🔵' if sm['lead_today'] else '') + '  \n'
+                    f'last 52w high: {last_nh}  \n'
+                    f'RS line {pct(sm["pct_from_rs_high"])} from its high · '
+                    f'price {pct(sm["pct_from_px_high"])} from its high  \n'
+                    f'trend: 1m {pct(sm["chg_1m"])} · 3m {pct(sm["chg_3m"])} · '
+                    f'{yn(sm["above_sma50"])} above its 50-day average  \n'
+                    f'52w highs in the last 63 bars: {sm["new_highs_63"]}'
+                    + (f' · last “RS leads price”: {sm["last_lead"]:%Y-%m-%d}'
+                       if sm['last_lead'] is not None else ''))
     with c2:
         bars = st.radio('Range', [126, 252, 504, 1000], index=1, horizontal=True,
                         format_func=lambda b: {126: '6m', 252: '1y', 504: '2y', 1000: '4y'}[b])
-        df = _ticker_frame(t, profile, date)
         if df is None:
             st.warning('No price file.')
         else:
             mcol = mask[t].loc[:pd.Timestamp(date)] if mask is not None and t in mask else None
-            st.plotly_chart(ex.ticker_figure(df, t, profile, mcol, bars),
+            st.plotly_chart(ex.ticker_figure(df, t, profile, mcol, bars, rsf, bench_name),
                             use_container_width=True)
-            st.caption('Bottom strip: each criterion per day (green = pass), '
-                       'top row = criterion 8.')
+            st.caption('RS line = close ÷ benchmark, rescaled to 100 at the left edge. '
+                       'Big blue dots: RS line at a 52-week high while the price is not '
+                       '(RS leads); small dots: both at a high. Bottom strip: each criterion '
+                       'per day (green = pass), top row = criterion 8.')
 
     # ---- the current VCP recipe, condition by condition
     if 'rcp_struct' not in st.session_state:

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 from sepa import data, indicators as ind, qualifier as q  # noqa: E402
 
-GREEN, RED, GREY = '#2e9e5b', '#d0453d', '#bdbdbd'
+GREEN, RED, GREY, BLUE = '#2e9e5b', '#d0453d', '#bdbdbd', '#1565c0'
 
 
 # ---------------------------------------------------------------- runs ----
@@ -173,15 +173,20 @@ def checklist(row: pd.Series, profile: str) -> pd.DataFrame:
 
 
 def ticker_figure(df: pd.DataFrame, ticker: str, profile: str, mask_col: pd.Series | None,
-                  bars: int = 252) -> go.Figure:
-    """Candles + MA50/150/200 + threshold lines, volume, and a strip showing
-    which criteria passed on which day."""
+                  bars: int = 252, rsf: pd.DataFrame | None = None,
+                  bench_name: str = 'S&P 500') -> go.Figure:
+    """Candles + MA50/150/200 + threshold lines, RS line (if `rsf`), volume,
+    and a strip showing which criteria passed on which day."""
     p = config.PROFILES[profile]
     d = df.iloc[-bars:]
     has_strip = mask_col is not None and mask_col.notna().any()
-    rows, heights = (3, [0.62, 0.16, 0.22]) if has_strip else (2, [0.78, 0.22])
-    fig = make_subplots(rows=rows, cols=1, shared_xaxes=True, vertical_spacing=0.03,
-                        row_heights=heights)
+    has_rs = rsf is not None and rsf['rs'].reindex(d.index).notna().any()
+    panels = ['price'] + (['rs'] if has_rs else []) + ['vol'] + (['strip'] if has_strip else [])
+    hmap = {'price': 0.5, 'rs': 0.2, 'vol': 0.12, 'strip': 0.18}
+    heights = [hmap[x] for x in panels]
+    row = {name: i + 1 for i, name in enumerate(panels)}
+    fig = make_subplots(rows=len(panels), cols=1, shared_xaxes=True, vertical_spacing=0.025,
+                        row_heights=[h / sum(heights) for h in heights])
     fig.add_trace(go.Candlestick(x=d.index, open=d['Open'], high=d['High'], low=d['Low'],
                                  close=d['Close'], name=ticker, showlegend=False), 1, 1)
     for col, color, name in (('sma50', '#1f77b4', 'MA50'), ('sma150', '#ff7f0e', 'MA150'),
@@ -194,9 +199,28 @@ def ticker_figure(df: pd.DataFrame, ticker: str, profile: str, mask_col: pd.Seri
             fig.add_hline(y=y, line=dict(dash='dot', width=1, color=GREY), row=1, col=1,
                           annotation_text=name, annotation_position='top left',
                           annotation_font_size=10)
+    if has_rs:
+        r = rsf.reindex(d.index)
+        base = r['rs'].dropna().iloc[0]
+        scale = lambda s: s / base * 100                                   # noqa: E731
+        fig.add_trace(go.Scatter(x=d.index, y=scale(r['rs']), name=f'RS line vs {bench_name}',
+                                 line=dict(color=BLUE, width=1.5)), row['rs'], 1)
+        fig.add_trace(go.Scatter(x=d.index, y=scale(r['rs_sma50']), name='RS line SMA50',
+                                 line=dict(color=BLUE, width=1, dash='dot'), opacity=0.6),
+                      row['rs'], 1)
+        nh = r[r['rs_new_high'] & ~r['rs_lead']]
+        ld = r[r['rs_lead']]
+        fig.add_trace(go.Scatter(x=nh.index, y=scale(nh['rs']), mode='markers',
+                                 name='RS line 52w high (price too)',
+                                 marker=dict(color=BLUE, size=5, opacity=0.5)), row['rs'], 1)
+        fig.add_trace(go.Scatter(x=ld.index, y=scale(ld['rs']), mode='markers',
+                                 name='RS line 52w high, price not (RS leads)',
+                                 marker=dict(color=BLUE, size=9, line=dict(color='white', width=1))),
+                      row['rs'], 1)
+        fig.update_yaxes(title_text='RS line', row=row['rs'], col=1, tickfont_size=9)
     vol_color = np.where(d['Close'] >= d['Open'], GREEN, RED)
     fig.add_trace(go.Bar(x=d.index, y=d['Volume'], marker_color=vol_color, name='Volume',
-                         showlegend=False), 2, 1)
+                         showlegend=False), row['vol'], 1)
     if has_strip:
         m = mask_col.reindex(d.index).astype('float')
         labels = criterion_labels(profile)
@@ -209,10 +233,10 @@ def ticker_figure(df: pd.DataFrame, ticker: str, profile: str, mask_col: pd.Seri
             x=d.index, y=[str(k) for k in sorted(labels, reverse=True)], z=z,
             customdata=np.array(text), zmin=0, zmax=1,
             colorscale=[[0, RED], [1, GREEN]], showscale=False, xgap=0, ygap=1,
-            hovertemplate='%{x|%Y-%m-%d}<br>%{customdata}: %{z}<extra></extra>'), 3, 1)
-        fig.update_yaxes(title_text='criteria', row=3, col=1, tickfont_size=9)
+            hovertemplate='%{x|%Y-%m-%d}<br>%{customdata}: %{z}<extra></extra>'), row['strip'], 1)
+        fig.update_yaxes(title_text='criteria', row=row['strip'], col=1, tickfont_size=9)
     fig.update_xaxes(rangebreaks=[dict(bounds=['sat', 'mon'])], rangeslider_visible=False)
-    fig.update_layout(height=720, margin=dict(l=10, r=10, t=30, b=10),
+    fig.update_layout(height=820 if has_rs else 720, margin=dict(l=10, r=10, t=30, b=10),
                       legend=dict(orientation='h', y=1.02, x=0), hovermode='x unified')
     return fig
 

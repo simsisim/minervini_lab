@@ -204,5 +204,25 @@ at.radio(key='view').set_value('Qualified').run()
 check('custom range slider survives a view switch',
       not at.exception and tuple(at.session_state['custslider_rsi14']) == (50.0, 60.0))
 
+# RS line
+from sepa import rsline  # noqa: E402
+idx = pd.bdate_range('2024-01-01', periods=400)
+bench = pd.Series(100.0, index=idx)
+px = pd.Series(np.r_[np.linspace(50, 80, 300), np.linspace(80, 76, 100)], index=idx)
+bench.iloc[300:] = np.linspace(100, 90, 100)       # index falls faster than the stock
+f = rsline.rs_frame(px, bench)
+check('RS line = close / benchmark', abs(f['rs'].iloc[-1] - px.iloc[-1] / bench.iloc[-1]) < 1e-12)
+check('RS line: new high while price is below its high = "RS leads"',
+      bool(f['rs_new_high'].iloc[-1]) and not bool(f['px_new_high'].iloc[-1])
+      and bool(f['rs_lead'].iloc[-1]))
+sm = rsline.summary(f)
+check('RS summary: lead today, above SMA50', sm['lead_today'] and sm['above_sma50'])
+at = boot('Ticker', q_t)
+md = ' '.join(m.value for m in at.markdown)
+check('Ticker view shows the RS line summary', not at.exception and 'RS line vs S&P 500' in md)
+at.radio(key='rs_bench').set_value('Nasdaq 100').run()
+md = ' '.join(m.value for m in at.markdown)
+check('RS line benchmark switch (Nasdaq 100)', not at.exception and 'RS line vs Nasdaq 100' in md)
+
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

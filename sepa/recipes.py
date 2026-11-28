@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 
 BUILTIN_DIR = config.LAB_ROOT / 'recipes'
+DEFAULT = 'VCP Pre-Breakout (TrendSpider)'      # opened first in the VCP recipes view
 USER_DIR = config.LAB_ROOT / 'my_recipes'
 
 # name -> (label, takes n, static)  static = one value per ticker (no tf / ago)
@@ -37,9 +38,14 @@ INDICATORS = {
     'range_high': ('Range High', True, False),
     'range_low': ('Range Low', True, False),
     'vol_sma': ('Volume SMA', True, False),
+    'highest_close': ('Highest Close', True, False),
+    'rs_line': ('RS line', False, False),
+    'rs_line_high': ('RS line High', True, False),
+    'rs_line_sma': ('RS line SMA', True, False),
     'rs': ('RS percentile', False, True),
     'market_cap': ('Market cap', False, True),
 }
+RS_LINE_INDS = ('rs_line', 'rs_line_high', 'rs_line_sma')
 OPS = {'>': '>', '>=': '≥', '<': '<', '<=': '≤', 'within': 'within ±'}
 MODES = {'all': 'All of the following', 'any': 'Any of the following'}
 
@@ -51,6 +57,22 @@ def _slug(name: str) -> str:
 
 def builtin_names() -> list:
     return sorted(json.loads(p.read_text())['name'] for p in BUILTIN_DIR.glob('*.json'))
+
+
+def categories() -> dict:
+    """Pick-list groups: built-ins by their `category`, user copies under
+    'My recipes'. {category: [names]}."""
+    out = {}
+    for n in builtin_names():
+        out.setdefault(load(n).get('category', 'Other'), []).append(n)
+    if user_names():
+        out['My recipes'] = user_names()
+    return out
+
+
+def uses_rs_line(recipe: dict) -> bool:
+    return any(c[side].get('ind') in RS_LINE_INDS
+               for b in recipe['blocks'] for c in b['conditions'] for side in ('left', 'right'))
 
 
 def user_names() -> list:
@@ -95,6 +117,7 @@ def delete(name: str) -> bool:
 def clean(recipe: dict) -> dict:
     """Drop UI-only keys (ids) and normalise operands."""
     r = copy.deepcopy(recipe)
+    r['benchmark'] = r.get('benchmark') or config.RS_BENCHMARK
     for b in r['blocks']:
         b.pop('id', None)
         for c in b['conditions']:
@@ -152,13 +175,34 @@ class Context:
     """Price matrices for the tickers being screened + step-1 per-ticker values.
     Indicator matrices are computed once per (tf, ind, n) and reused."""
 
-    def __init__(self, matrices: dict, date, static: pd.DataFrame):
+    def __init__(self, matrices: dict, date, static: pd.DataFrame,
+                 benchmark: str = config.RS_BENCHMARK):
         self.date = pd.Timestamp(date)
         self.d = {k: matrices[k].loc[:self.date] for k in ('open', 'high', 'low', 'close', 'volume')}
         self.tickers = self.d['close'].columns
         self.static = static.reindex(self.tickers)
+        self.benchmark = benchmark
+        self._bench = None
         self._w = None
         self._cache = {}
+
+    def set_benchmark(self, symbol: str):
+        """Switch benchmark; drops cached RS-line matrices."""
+        if symbol != self.benchmark:
+            self.benchmark, self._bench = symbol, None
+            self._cache = {k: v for k, v in self._cache.items() if k[1] not in RS_LINE_INDS}
+
+    def _bench_close(self, tf: str) -> pd.Series:
+        """Benchmark close on the matrices' dates (daily) or weeks (weekly)."""
+        if self._bench is None:
+            from sepa import data as _data
+            b = _data.load_daily(self.benchmark)
+            if b is None:
+                raise ValueError(f'no price file for benchmark {self.benchmark}')
+            self._bench = b['Close'].reindex(self.d['close'].index)
+        if tf == 'D':
+            return self._bench
+        return self._bench.resample('W-FRI').last().reindex(self._weekly()['close'].index)
 
     def _weekly(self) -> dict:
         if self._w is None:
@@ -189,6 +233,14 @@ class Context:
                 out = m['low'].rolling(n, min_periods=n).min()
             elif ind == 'vol_sma':
                 out = m['volume'].rolling(n, min_periods=n).mean()
+            elif ind == 'highest_close':
+                out = m['close'].rolling(n, min_periods=n).max()
+            elif ind == 'rs_line':
+                out = m['close'].div(self._bench_close(tf), axis=0)
+            elif ind == 'rs_line_high':
+                out = self._matrix('rs_line', None, tf).rolling(n, min_periods=n).max()
+            elif ind == 'rs_line_sma':
+                out = self._matrix('rs_line', None, tf).rolling(n, min_periods=n).mean()
             else:
                 raise KeyError(ind)
             self._cache[key] = out
@@ -233,6 +285,7 @@ def _compare(left: pd.Series, op: str, right: pd.Series, pct: float) -> pd.Serie
 def evaluate(recipe: dict, ctx: Context) -> pd.DataFrame:
     """One row per ticker: `pass`, per block `b{i}`, per condition `b{i}c{j}`
     (+ `_l` / `_r` values). Disabled blocks are reported but not required."""
+    ctx.set_benchmark(recipe.get('benchmark') or config.RS_BENCHMARK)
     out = pd.DataFrame(index=ctx.tickers)
     out.index.name = 'ticker'
     total = pd.Series(True, index=ctx.tickers)

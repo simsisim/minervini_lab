@@ -28,8 +28,8 @@ st.set_page_config(page_title='Minervini lab', layout='wide')
 # (e.g. the filter panel or the recipe editor while the Ticker view is open).
 # Re-assigning the keys at the top of every run keeps them (documented
 # workaround), so switching views never loses filters or recipe edits.
-_PERSIST = ('rc_', 'rb_', 'sel_', 'f_', 'custslider_', 'rcp_', 'rs_bench')
-_NOT_SETTABLE = ('_del', '_add')            # buttons: cannot be set via session state
+_PERSIST = ('rc_', 'rb_', 'sel_', 'f_', 'custslider_', 'rcp_', 'rs_bench', 'qp_')
+_NOT_SETTABLE = ('_del', '_add', '_clear')  # buttons: cannot be set via session state
 for _k in list(st.session_state.keys()):
     if (str(_k).startswith(_PERSIST) and not str(_k).endswith(_NOT_SETTABLE)
             and _k != 'rcp_add_block'):
@@ -83,8 +83,24 @@ def _recipe_matrices(date, profile, source):
 def _recipe_eval(recipe_json, date, profile, source):
     import json
     r = ex.load_run(date, profile)
-    ctx = rc.Context(_recipe_matrices(date, profile, source), date, r[['rs', 'market_cap']])
-    return rc.evaluate(json.loads(recipe_json), ctx)
+    recipe = json.loads(recipe_json)
+    ctx = rc.Context(_recipe_matrices(date, profile, source), date, r[['rs', 'market_cap']],
+                     recipe.get('benchmark') or config.RS_BENCHMARK)
+    return rc.evaluate(recipe, ctx)
+
+
+@st.cache_data(max_entries=64)
+def _recipe_eval_subset(recipe_json, date, profile, tickers):
+    """A recipe on some of the qualified tickers only (those left after the
+    Filters panel) — prices come from the cached qualified matrices."""
+    import json
+    recipe = json.loads(recipe_json)
+    m = _recipe_matrices(date, profile, 'qualified')
+    cols = [t for t in tickers if t in m['close'].columns]
+    sub = {k: m[k][cols] for k in ('open', 'high', 'low', 'close', 'volume')}
+    r = ex.load_run(date, profile)
+    return rc.evaluate(recipe, rc.Context(sub, date, r[['rs', 'market_cap']],
+                                          recipe.get('benchmark') or config.RS_BENCHMARK))
 
 
 @st.cache_data(max_entries=64)
@@ -277,6 +293,69 @@ def filter_panel(df: pd.DataFrame) -> pd.Series:
     return m
 
 
+def pick_recipes(tickers: list):
+    """Dashboard-style 'Pick screens → Combine' for recipes, on `tickers`
+    (what is left after the Filters panel). Returns (mask, hits, include, expr)
+    or None when nothing is picked."""
+    import json as _json
+    cats = rc.categories()
+    names = {n for v in cats.values() for n in v}
+    for k in [k for k in st.session_state if str(k).startswith(('qp_inc_', 'qp_exc_'))]:
+        st.session_state[k] = [x for x in (st.session_state[k] or []) if x in names]
+    if st.session_state.get('qp_cat') not in cats:
+        st.session_state['qp_cat'] = next(iter(cats))
+    st.session_state.setdefault('qp_as', 'Include')
+    st.session_state.setdefault('qp_mode', 'All (AND)')
+
+    st.markdown('**1&nbsp;&nbsp;Pick recipes** — run on the tickers left after the Filters')
+    with st.container(border=True):
+        a, b = st.columns([1, 2])
+        cat = a.radio('Category', list(cats), key='qp_cat', horizontal=True)
+        pick_as = a.radio('Clicking a recipe adds it to', ['Include', 'Exclude (NOT)'],
+                          key='qp_as', horizontal=True)
+        pref = 'qp_inc_' if pick_as == 'Include' else 'qp_exc_'
+        b.pills(f'Recipes in {cat}' + ('' if pick_as == 'Include' else ' — excluding'),
+                cats[cat], selection_mode='multi', key=pref + cat,
+                help='Built and edited in the VCP recipes view. Click again to remove.')
+    include = [x for c in cats for x in st.session_state.get('qp_inc_' + c) or []]
+    exclude = [x for c in cats for x in st.session_state.get('qp_exc_' + c) or []]
+
+    def _clear():
+        for k in [k for k in st.session_state if str(k).startswith(('qp_inc_', 'qp_exc_'))]:
+            st.session_state[k] = []
+
+    st.markdown('**2&nbsp;&nbsp;Combine**')
+    with st.container(border=True):
+        if not (include or exclude):
+            st.caption('No recipe picked — the table shows every ticker left after the Filters.')
+            return None
+        with st.spinner('Evaluating recipes…'):
+            hits = pd.DataFrame(index=pd.Index(tickers, name='ticker'))
+            for n in dict.fromkeys(include + exclude):
+                rj = _json.dumps(rc.clean(rc.load(n)), sort_keys=True)
+                res = _recipe_eval_subset(rj, date, profile, tuple(tickers))
+                hits[n] = res['pass'].reindex(hits.index, fill_value=False).astype(bool)
+        mode = st.session_state['qp_mode']
+        if include:
+            inc = hits[include]
+            m = inc.all(axis=1) if mode.startswith('All') else inc.any(axis=1)
+        else:
+            m = pd.Series(True, index=hits.index)
+        for n in exclude:
+            m &= ~hits[n]
+        c1, c2 = st.columns([4, 1])
+        c2.radio('Match', ['All (AND)', 'Any (OR)'], key='qp_mode', disabled=len(include) < 2)
+        join = ' · AND · ' if mode.startswith('All') else ' · OR · '
+        expr = join.join(f'`{n}` ({int(hits[n].sum())})' for n in include)
+        if exclude:
+            expr += (' · ' if expr else '') + ' · '.join(f'NOT `{n}` ({int(hits[n].sum())})'
+                                                       for n in exclude)
+        c1.markdown(expr)
+        c1.markdown(f'→ **{int(m.sum())}** of {len(tickers)} tickers')
+        c1.button('Clear all recipes', key='qp_clear', on_click=_clear)
+    return m, hits, include, expr
+
+
 PANEL_MASK = None
 
 
@@ -338,7 +417,12 @@ def how_it_works(view: str):
             'room; a value near 0 = only just passes and may drop out on a small move',
             '<b>days / since</b> — how many bars in a row the ticker has passed all 8, counted on '
             'its own bars up to this date',
-            filters, export, data_src]),
+            filters,
+            '<b>Pick recipes → Combine</b> — after the Filters, pick recipes (built and edited in '
+            'the VCP recipes view) as Include or Exclude (NOT); Match = All (AND) or Any (OR). '
+            'Recipes run only on the tickers left after the Filters. The table gets a ✓ column '
+            'per included recipe, so with Any (OR) you see which recipe flagged which stock',
+            export, data_src]),
         'Near misses': ('ℹ️ How Near misses are built', [
             universe,
             f'<b>Near miss</b> — full history and exactly {p["min_pass"] - 1} of {p["min_pass"]} '
@@ -418,6 +502,11 @@ if view in ('Qualified', 'Near misses', 'New / dropped', 'VCP recipes'):
 # ------------------------------------------------------------- 2.1 table ----
 if view == 'Qualified':
     df = filtered(run[run['qualified']])
+    n_filt = len(df)
+    picked = pick_recipes(df.index.tolist())
+    if picked is not None:
+        pmask, phits, pinc, _expr = picked
+        df = df[pmask.reindex(df.index, fill_value=False).to_numpy()]
     cols = ['description', 'sector', 'industry', 'rs', 'streak_days', 'qualified_since',
             'close', 'v6_above_52w_low', 'v7_from_52w_high', *mlab]
     extra = [c for c in ('rsi14', 'adr20_pct', 'atr14_pct', 'adv50_dollar') if c in df.columns]
@@ -431,14 +520,25 @@ if view == 'Qualified':
     if 'ADV $M' in out:
         out['ADV $M'] = out['ADV $M'] / 1e6
     out['since'] = out['since'].dt.strftime('%Y-%m-%d')
+    if picked is not None:
+        for n in reversed(pinc):               # one ✓ column per included recipe
+            out.insert(4, n, phits[n].reindex(out.index).map({True: '✓', False: ''}))
     st.subheader(f'Qualified — {len(out)}' + (f' of {n_q}' if len(out) != n_q else ''))
+    steps = [f'{n_q} qualified']
+    if n_filt != n_q:
+        steps.append(f'{n_filt} after Filters')
+    if picked is not None:
+        steps.append(f'{len(out)} after recipes')
+    if len(steps) > 1:
+        st.caption(' → '.join(steps))
     st.caption('Margins = distance to each threshold (green: passes with room). '
                'Small margins = barely qualified. Click a row to open the ticker.')
     table(out, 'tbl_qualified', margin_cols,
           fmt=num_fmt(['RS', 'close', '% above 52w low', '% from 52w high', *margin_cols,
                        *[c for c in ('RSI', 'ADR %', 'ATR %', 'ADV $M') if c in out]]),
           height=640)
-    export_row(out.index.tolist(), f'Qualified {profile}', 'ex_q')
+    export_row(out.index.tolist(), f'Qualified {profile}' + (
+        ' ' + ' & '.join(pinc) if picked is not None and pinc else ''), 'ex_q')
 
 # ------------------------------------------------------- 2.2 near misses ----
 elif view == 'Near misses':
@@ -485,12 +585,12 @@ elif view == 'New / dropped':
 
 # -------------------------------------------------------- 3.B recipes ----
 elif view == 'VCP recipes':
-    all_names = rc.builtin_names() + rc.user_names()
+    all_names = [n for names in rc.categories().values() for n in names]
     if 'rcp_struct' not in st.session_state:
-        st.session_state['rcp_sel'] = all_names[0]
-        rui.load_into_state(rc.load(all_names[0]))
+        st.session_state['rcp_sel'] = rc.DEFAULT
+        rui.load_into_state(rc.load(rc.DEFAULT))
     if st.session_state.get('rcp_sel') not in all_names:
-        st.session_state['rcp_sel'] = all_names[0]
+        st.session_state['rcp_sel'] = rc.DEFAULT
 
     def _rcp_select():
         rui.load_into_state(rc.load(st.session_state['rcp_sel']))
@@ -518,12 +618,13 @@ elif view == 'VCP recipes':
 
     def _rcp_delete():
         rc.delete(st.session_state['rcp_sel'])
-        st.session_state['rcp_sel'] = rc.builtin_names()[0]
+        st.session_state['rcp_sel'] = rc.DEFAULT
         _rcp_select()
 
     top = st.columns([3, 1.4, 2, 1, 1, 1])
+    _cat_of = {n: c for c, names in rc.categories().items() for n in names}
     top[0].selectbox('Recipe', all_names, key='rcp_sel', on_change=_rcp_select,
-                     format_func=lambda n: ('🔒 ' if rc.is_builtin(n) else '') + n)
+                     format_func=lambda n: f'{"🔒 " if rc.is_builtin(n) else ""}{_cat_of.get(n, "")} · {n}')
     source = top[1].radio('Input', ['qualified', 'universe'], key='rcp_source',
                           format_func={'qualified': 'Qualified (step 1)',
                                        'universe': 'Whole universe (~1 min)'}.get)
@@ -685,8 +786,8 @@ elif view == 'Ticker':
 
     # ---- the current VCP recipe, condition by condition
     if 'rcp_struct' not in st.session_state:
-        st.session_state['rcp_sel'] = rc.builtin_names()[0]
-        rui.load_into_state(rc.load(rc.builtin_names()[0]))
+        st.session_state['rcp_sel'] = rc.DEFAULT
+        rui.load_into_state(rc.load(rc.DEFAULT))
     import json as _json
     cur = rui.current()
     st.divider()

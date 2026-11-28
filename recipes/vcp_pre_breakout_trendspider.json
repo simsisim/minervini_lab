@@ -1,6 +1,8 @@
 {
   "name": "VCP Pre-Breakout (TrendSpider)",
+  "category": "VCP",
   "description": "TrendSpider \"Building a VCP Scanner\" (notes/vcp_patterns_docus/Text File.txt). Liquid leader near its 100-day high with rising lows and drying volume \u2014 a proxy for a VCP, not a contraction detector (notes/vcp.md \u00a7B.3).",
+  "benchmark": "^GSPC",
   "blocks": [
     {
       "name": "Liquidity filter",

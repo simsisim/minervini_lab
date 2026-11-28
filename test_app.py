@@ -154,20 +154,20 @@ ok = rc.clean(rc.load('zz test recipe')) == rc.clean(tmp)
 rc.delete('zz test recipe')
 check('recipe: save / load / delete round trip', ok and 'zz test recipe' not in rc.user_names())
 try:
-    rc.save({**tmp, 'name': rc.builtin_names()[0]})
+    rc.save({**tmp, 'name': rc.DEFAULT})
     check('recipe: cannot overwrite a built-in', False)
 except ValueError:
     check('recipe: cannot overwrite a built-in', True)
 
 # app: default recipe on the latest run == CLI evaluation
 import run_recipe  # noqa: E402
-_r, cli_res, _ = run_recipe.run(rc.builtin_names()[0], latest['date'], latest['profile'],
+_r, cli_res, _ = run_recipe.run(rc.DEFAULT, latest['date'], latest['profile'],
                                 'qualified', verbose=False)
 n_cli = int(cli_res['pass'].sum())
 at = boot('VCP recipes')
 heads = ' '.join(x.value for x in at.subheader)
 check('VCP recipes view: default recipe count == CLI', not at.exception
-      and f'{rc.builtin_names()[0]} — {n_cli} pass' in heads, f'{n_cli}; "{heads}"')
+      and f'{rc.DEFAULT} — {n_cli} pass' in heads, f'{n_cli}; "{heads}"')
 # edit: ±7% -> ±1% on the second block's 2nd condition -> fewer names, "(edited)"
 struct = at.session_state['rcp_struct']
 cid = struct['blocks'][1]['conds'][1]
@@ -232,6 +232,60 @@ fig = ex.ticker_figure(tdf, q_t, latest['profile'], None, 252,
 check('chart: benchmark panel on top, then ticker, RS line, volume',
       [fig.layout[a].title.text for a in ('yaxis', 'yaxis2', 'yaxis3')] == ['S&P 500', q_t, 'RS line']
       and fig.layout['yaxis'].domain[1] == 1.0)
+
+# RS-line operands in recipes
+bidx = pd.bdate_range('2024-01-01', periods=300)
+syn2 = {k: pd.DataFrame({'A': np.linspace(10, 30, 300)}, index=bidx)
+        for k in ('open', 'high', 'low', 'close')}
+syn2['volume'] = pd.DataFrame({'A': 1e6}, index=bidx)
+ctx2 = rc.Context(syn2, bidx[-1], pd.DataFrame({'rs': [80], 'market_cap': [5e9]}, index=['A']))
+ctx2._bench = pd.Series(100.0, index=bidx)                   # flat index -> RS line = close / 100
+ctx2.benchmark = 'FLAT'
+r2 = lambda c: bool(rc.evaluate({'name': 't', 'benchmark': 'FLAT', 'blocks': [{  # noqa: E731
+    'name': 'b', 'mode': 'all', 'enabled': True, 'conditions': [c]}]}, ctx2)['pass']['A'])
+check('recipe: RS line value = close / benchmark',
+      abs(ctx2.value(I('rs_line')).iloc[0] - 0.30) < 1e-9)
+check('recipe: RS line at 52w high, above its SMA50, highest close',
+      r2({'left': I('rs_line'), 'op': '>=', 'right': I('rs_line_high', n=252)})
+      and r2({'left': I('rs_line'), 'op': '>', 'right': I('rs_line_sma', n=50)})
+      and r2({'left': I('close'), 'op': '>=', 'right': I('highest_close', n=252)}))
+check('recipe: weekly RS line rises week over week',
+      r2({'left': I('rs_line', tf='W'), 'op': '>', 'right': I('rs_line', tf='W', ago=1)}))
+lead = rc.load('RS line leads price')
+_r, lead_res, _ = run_recipe.run('RS line leads price', latest['date'], latest['profile'],
+                                 'qualified', verbose=False)
+n_lead = int(lead_res['pass'].sum())
+check('built-in RS line recipes exist, category RS line',
+      set(rc.categories().get('RS line', [])) >= {'RS line leads price', 'RS line uptrend'})
+
+# Qualified view: Pick recipes -> Combine
+both = set(lead_res.index[lead_res['pass']]) & set(cli_res.index[cli_res['pass']])
+either = set(lead_res.index[lead_res['pass']]) | set(cli_res.index[cli_res['pass']])
+at = boot('Qualified')
+at.session_state['qp_inc_RS line'] = ['RS line leads price']
+at.run()
+heads = ' '.join(x.value for x in at.subheader)
+check('Qualified + pick "RS line leads price" == CLI count', not at.exception
+      and f'Qualified — {n_lead} of' in heads, f'{n_lead}; {heads}')
+at.session_state['qp_inc_VCP'] = [rc.DEFAULT]
+at.run()
+heads = ' '.join(x.value for x in at.subheader)
+check('pick two recipes, All (AND) = intersection', f'Qualified — {len(both)} of' in heads,
+      f'{len(both)}; {heads}')
+at.radio(key='qp_mode').set_value('Any (OR)').run()
+heads = ' '.join(x.value for x in at.subheader)
+check('Any (OR) = union', not at.exception and f'Qualified — {len(either)} of' in heads,
+      f'{len(either)}; {heads}')
+at.session_state['qp_inc_VCP'] = []
+at.session_state['qp_exc_VCP'] = [rc.DEFAULT]
+at.radio(key='qp_mode').set_value('All (AND)').run()
+heads = ' '.join(x.value for x in at.subheader)
+exp_n = len(set(lead_res.index[lead_res['pass']]) - set(cli_res.index[cli_res['pass']]))
+check('Exclude (NOT)', not at.exception and f'Qualified — {exp_n} of' in heads, f'{exp_n}; {heads}')
+at.radio(key='view').set_value('Ticker').run()
+at.radio(key='view').set_value('Qualified').run()
+heads2 = ' '.join(x.value for x in at.subheader)
+check('recipe picks survive a view switch', not at.exception and heads2 == heads, heads2)
 
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

@@ -1,0 +1,44 @@
+{
+  "name": "RS line uptrend",
+  "category": "RS line",
+  "description": "RS line (close \u00f7 S&P 500) above its 50-day average, and that average higher than a month ago \u2014 the stock keeps outperforming the index.",
+  "benchmark": "^GSPC",
+  "blocks": [
+    {
+      "name": "RS line uptrend",
+      "mode": "all",
+      "enabled": true,
+      "conditions": [
+        {
+          "left": {
+            "ind": "rs_line",
+            "tf": "D",
+            "ago": 0
+          },
+          "op": ">",
+          "right": {
+            "ind": "rs_line_sma",
+            "n": 50,
+            "tf": "D",
+            "ago": 0
+          }
+        },
+        {
+          "left": {
+            "ind": "rs_line_sma",
+            "n": 50,
+            "tf": "D",
+            "ago": 0
+          },
+          "op": ">",
+          "right": {
+            "ind": "rs_line_sma",
+            "n": 50,
+            "tf": "D",
+            "ago": 21
+          }
+        }
+      ]
+    }
+  ]
+}

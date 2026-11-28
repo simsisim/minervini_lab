@@ -60,6 +60,9 @@ A **condition** = `left  operator  right`
 | `sma` / `ema` | moving average of close | n |
 | `range_high` / `range_low` | highest high / lowest low of the last n bars (TrendSpider `RANGE(n, 0), High/Low`) | n |
 | `vol_sma` | average volume | n |
+| `highest_close` | highest close of the last n bars (Range High uses intraday highs) | n |
+| `rs_line` | close ÷ benchmark close (recipe setting `benchmark`, default S&P 500 `^GSPC`) | — |
+| `rs_line_high` / `rs_line_sma` | highest / average RS line of the last n bars | n |
 | `rs` | RS percentile (lab, step 1) | — (daily, latest only) |
 | `market_cap` | from the universe file (today's snapshot) | — |
 
@@ -114,6 +117,27 @@ Variant built-in: **VCP Pre-Breakout (TrendSpider, video)** — SMA(50) and
 Weak points (why it is a proxy, not a detector): it never measures the
 contractions or their depths, has no pivot, the volume block is loose, and
 "near the 100-day high" is not the same as "near the pivot of the base".
+
+### B.3b Built-ins: RS line (category "RS line")
+
+Minervini: the RS line should trend up and ideally make a new high as the
+stock leaves its base, often **before** the price.
+
+- **RS line leads price** — RS line ≥ RS line High(252); Close < Highest
+  Close(252) and within 15% of it; RS line > RS line SMA(50).
+  2026-11-25: 43 of 449 qualifiers (identical to the Ticker view's RS-line
+  module).
+- **RS line uptrend** — RS line > RS line SMA(50) and RS line SMA(50) > its
+  value 21 bars ago. 2026-11-25: 420 of 449 — loose on qualifiers, meant as a
+  block to combine.
+
+### B.3c Applying recipes in the Qualified view
+
+Like dashboard-screener's "Combine screens", after the Filters panel:
+**1 Pick recipes** (category chips; Include or Exclude (NOT)) → **2 Combine**
+(All (AND) / Any (OR)), with a count per recipe and a ✓ column per included
+recipe. Recipes only run on the tickers left after the Filters. Editing stays
+in the VCP recipes view.
 
 ### B.4 What the app shows
 

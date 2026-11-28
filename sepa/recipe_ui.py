@@ -61,7 +61,9 @@ def _seed_block(b: dict) -> dict:
 
 def load_into_state(recipe: dict):
     SS['rcp_struct'] = {'name': recipe['name'], 'description': recipe.get('description', ''),
+                        'category': recipe.get('category', ''),
                         'blocks': [_seed_block(b) for b in recipe['blocks']]}
+    SS['rcp_bench'] = recipe.get('benchmark') or rc.config.RS_BENCHMARK
 
 
 # ---------------------------------------------------------- read state ----
@@ -93,7 +95,11 @@ def current() -> dict:
             conds.append(c)
         blocks.append({'name': SS[f'rb_{bid}_name'], 'mode': SS[f'rb_{bid}_mode'],
                        'enabled': bool(SS[f'rb_{bid}_on']), 'conditions': conds})
-    return {'name': s['name'], 'description': s.get('description', ''), 'blocks': blocks}
+    out = {'name': s['name'], 'description': s.get('description', ''),
+           'benchmark': SS.get('rcp_bench') or rc.config.RS_BENCHMARK, 'blocks': blocks}
+    if s.get('category'):
+        out['category'] = s['category']
+    return out
 
 
 # ------------------------------------------------------------ callbacks ----
@@ -150,6 +156,9 @@ def editor(read_only_note: str = ''):
     s = SS['rcp_struct']
     if read_only_note:
         st.caption(read_only_note)
+    benches = {v: k for k, v in rc.config.RS_BENCHMARKS.items()}
+    st.selectbox('RS line benchmark', list(benches), key='rcp_bench', format_func=benches.get,
+                 help='index for the RS line indicators (RS line, RS line High, RS line SMA)')
     for bi, b in enumerate(s['blocks']):
         bid = b['id']
         with st.container(border=True):

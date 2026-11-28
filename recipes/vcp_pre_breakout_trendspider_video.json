@@ -1,6 +1,8 @@
 {
   "name": "VCP Pre-Breakout (TrendSpider, video)",
+  "category": "VCP",
   "description": "Variant seen in the video screenshots ex_3 / ex_4: close > SMA(50) and within \u00b11% of the 100-day high; otherwise as \"VCP Pre-Breakout (TrendSpider)\".",
+  "benchmark": "^GSPC",
   "blocks": [
     {
       "name": "Liquidity filter",

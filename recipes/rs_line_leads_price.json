@@ -1,0 +1,86 @@
+{
+  "name": "RS line leads price",
+  "category": "RS line",
+  "description": "RS line (close \u00f7 S&P 500) at a 52-week high while the price is not yet at its 52-week closing high but within 15% of it, RS line above its 50-day average. Minervini: the RS line often makes a new high before the price as a stock leaves its base.",
+  "benchmark": "^GSPC",
+  "blocks": [
+    {
+      "name": "RS line at a 52-week high",
+      "mode": "all",
+      "enabled": true,
+      "conditions": [
+        {
+          "left": {
+            "ind": "rs_line",
+            "tf": "D",
+            "ago": 0
+          },
+          "op": ">=",
+          "right": {
+            "ind": "rs_line_high",
+            "n": 252,
+            "tf": "D",
+            "ago": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "Price not at its high yet, but close",
+      "mode": "all",
+      "enabled": true,
+      "conditions": [
+        {
+          "left": {
+            "ind": "close",
+            "tf": "D",
+            "ago": 0
+          },
+          "op": "<",
+          "right": {
+            "ind": "highest_close",
+            "n": 252,
+            "tf": "D",
+            "ago": 0
+          }
+        },
+        {
+          "left": {
+            "ind": "close",
+            "tf": "D",
+            "ago": 0
+          },
+          "op": "within",
+          "pct": 15.0,
+          "right": {
+            "ind": "highest_close",
+            "n": 252,
+            "tf": "D",
+            "ago": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "RS line uptrend",
+      "mode": "all",
+      "enabled": true,
+      "conditions": [
+        {
+          "left": {
+            "ind": "rs_line",
+            "tf": "D",
+            "ago": 0
+          },
+          "op": ">",
+          "right": {
+            "ind": "rs_line_sma",
+            "n": 50,
+            "tf": "D",
+            "ago": 0
+          }
+        }
+      ]
+    }
+  ]
+}

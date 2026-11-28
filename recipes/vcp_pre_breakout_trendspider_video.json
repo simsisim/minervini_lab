@@ -1,0 +1,245 @@
+{
+  "name": "VCP Pre-Breakout (TrendSpider, video)",
+  "description": "Variant seen in the video screenshots ex_3 / ex_4: close > SMA(50) and within \u00b11% of the 100-day high; otherwise as \"VCP Pre-Breakout (TrendSpider)\".",
+  "blocks": [
+    {
+      "name": "Liquidity filter",
+      "mode": "all",
+      "enabled": true,
+      "conditions": [
+        {
+          "left": {
+            "ind": "market_cap"
+          },
+          "op": ">",
+          "right": {
+            "const": 2000000000.0
+          }
+        },
+        {
+          "left": {
+            "ind": "close",
+            "tf": "D",
+            "ago": 0
+          },
+          "op": ">",
+          "right": {
+            "ind": "sma",
+            "n": 50,
+            "tf": "D",
+            "ago": 0
+          }
+        },
+        {
+          "left": {
+            "ind": "rs"
+          },
+          "op": ">",
+          "right": {
+            "const": 70.0
+          }
+        }
+      ]
+    },
+    {
+      "name": "Uptrend nearing breakout",
+      "mode": "all",
+      "enabled": true,
+      "conditions": [
+        {
+          "left": {
+            "ind": "close",
+            "tf": "D",
+            "ago": 0
+          },
+          "op": "<=",
+          "right": {
+            "ind": "range_high",
+            "n": 100,
+            "tf": "D",
+            "ago": 1
+          }
+        },
+        {
+          "left": {
+            "ind": "close",
+            "tf": "D",
+            "ago": 0
+          },
+          "op": "within",
+          "pct": 1.0,
+          "right": {
+            "ind": "range_high",
+            "n": 100,
+            "tf": "D",
+            "ago": 1
+          }
+        },
+        {
+          "left": {
+            "ind": "close",
+            "tf": "W",
+            "ago": 0
+          },
+          "op": "within",
+          "pct": 20.0,
+          "right": {
+            "ind": "range_high",
+            "n": 100,
+            "tf": "W",
+            "ago": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "Higher lows",
+      "mode": "all",
+      "enabled": true,
+      "conditions": [
+        {
+          "left": {
+            "ind": "range_low",
+            "n": 10,
+            "tf": "D",
+            "ago": 0
+          },
+          "op": ">",
+          "right": {
+            "ind": "range_low",
+            "n": 10,
+            "tf": "D",
+            "ago": 10
+          }
+        },
+        {
+          "left": {
+            "ind": "range_low",
+            "n": 20,
+            "tf": "D",
+            "ago": 0
+          },
+          "op": ">",
+          "right": {
+            "ind": "range_low",
+            "n": 20,
+            "tf": "D",
+            "ago": 20
+          }
+        },
+        {
+          "left": {
+            "ind": "range_low",
+            "n": 30,
+            "tf": "D",
+            "ago": 0
+          },
+          "op": ">",
+          "right": {
+            "ind": "range_low",
+            "n": 30,
+            "tf": "D",
+            "ago": 30
+          }
+        }
+      ]
+    },
+    {
+      "name": "Volume contracting",
+      "mode": "any",
+      "enabled": true,
+      "conditions": [
+        {
+          "left": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 1
+          },
+          "op": "<",
+          "right": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 30
+          }
+        },
+        {
+          "left": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 1
+          },
+          "op": "<",
+          "right": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 25
+          }
+        },
+        {
+          "left": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 1
+          },
+          "op": "<",
+          "right": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 20
+          }
+        },
+        {
+          "left": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 1
+          },
+          "op": "<",
+          "right": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 15
+          }
+        },
+        {
+          "left": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 1
+          },
+          "op": "<",
+          "right": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 10
+          }
+        },
+        {
+          "left": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 1
+          },
+          "op": "<",
+          "right": {
+            "ind": "vol_sma",
+            "n": 20,
+            "tf": "D",
+            "ago": 5
+          }
+        }
+      ]
+    }
+  ]
+}

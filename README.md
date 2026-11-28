@@ -45,6 +45,8 @@ Output in `results/` (not in git).
 ```bash
 streamlit run app.py      # explorer: Qualified · Near misses · New/dropped · Funnel · Sectors · Ticker
 python3 test_app.py       # app smoke + data checks
+python3 run_recipe.py --list                                   # VCP rule recipes
+python3 run_recipe.py "VCP Pre-Breakout (TrendSpider)" --date 2026-11-25
 ```
 
 ## Plan

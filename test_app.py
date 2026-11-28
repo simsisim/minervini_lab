@@ -36,7 +36,8 @@ latest = runs.iloc[0]
 run = ex.load_run(latest['date'], latest['profile'])
 
 # every view boots without exceptions
-for v in ['Qualified', 'Near misses', 'New / dropped', 'Funnel', 'Sectors', 'Ticker']:
+for v in ['Qualified', 'Near misses', 'New / dropped', 'VCP recipes', 'Funnel', 'Sectors',
+          'Ticker']:
     at = boot(v)
     check(f'view "{v}" renders', not at.exception, str(at.exception[0].message)[:200] if at.exception else '')
 
@@ -104,10 +105,81 @@ check('TV export of qualified list has one token per ticker', len(flat) == len(q
       f'{len(flat) - 1} vs {len(q_rows)}')
 
 # every view has its "How ... " info box
-for v in ['Qualified', 'Near misses', 'New / dropped', 'Funnel', 'Sectors', 'Ticker']:
+for v in ['Qualified', 'Near misses', 'New / dropped', 'VCP recipes', 'Funnel', 'Sectors',
+          'Ticker']:
     at = boot(v, q_t if v == 'Ticker' else None)
     labels = [e.label for e in at.expander]
     check(f'"{v}" has a How-it-works box', any(lbl.startswith('ℹ️ How') for lbl in labels))
+
+# ---------------------------------------------------- VCP rule recipes ----
+import numpy as np  # noqa: E402
+from sepa import recipes as rc  # noqa: E402
+idx = pd.bdate_range('2025-01-01', periods=300)
+up = pd.Series(np.linspace(50, 100, 300), index=idx)           # steady uptrend
+syn = {k: pd.DataFrame({'UP': up, 'DN': up[::-1].to_numpy()}, index=idx)
+       for k in ('open', 'high', 'low', 'close')}
+syn['volume'] = pd.DataFrame({'UP': 1e6, 'DN': 1e6}, index=idx)
+ctx = rc.Context(syn, idx[-1], pd.DataFrame({'rs': [90, 10], 'market_cap': [5e9, 1e9]},
+                                             index=['UP', 'DN']))
+def one(cond):  # noqa: E302
+    return rc.evaluate({'name': 't', 'blocks': [{'name': 'b', 'mode': 'all', 'enabled': True,
+                                                  'conditions': [cond]}]}, ctx)['pass']
+I = lambda ind, **k: {'ind': ind, **k}  # noqa: E731
+check('recipe: close > sma(20) only in the uptrend',
+      list(one({'left': I('close'), 'op': '>', 'right': I('sma', n=20)})) == [True, False])
+check('recipe: close <= range_high(100, 1 ago) false at a new high (UP)',
+      not one({'left': I('close'), 'op': '<=', 'right': I('range_high', n=100, ago=1)})['UP'])
+check('recipe: within ±1% of yesterday close',
+      bool(one({'left': I('close'), 'op': 'within', 'pct': 1, 'right': I('close', ago=1)}).all()))
+check('recipe: static operands rs / market_cap',
+      list(one({'left': I('rs'), 'op': '>', 'right': {'const': 70}})) == [True, False]
+      and list(one({'left': I('market_cap'), 'op': '>', 'right': {'const': 2e9}})) == [True, False])
+w = rc.evaluate({'name': 't', 'blocks': [{'name': 'b', 'mode': 'all', 'enabled': True, 'conditions': [
+    {'left': I('close', tf='W'), 'op': '>', 'right': I('close', tf='W', ago=1)}]}]}, ctx)
+check('recipe: weekly close vs last week', list(w['pass']) == [True, False])
+anyb = rc.evaluate({'name': 't', 'blocks': [{'name': 'b', 'mode': 'any', 'enabled': True, 'conditions': [
+    {'left': I('rs'), 'op': '>', 'right': {'const': 70}},
+    {'left': I('rs'), 'op': '<', 'right': {'const': 20}}]}]}, ctx)
+off = rc.evaluate({'name': 't', 'blocks': [{'name': 'b', 'mode': 'all', 'enabled': False, 'conditions': [
+    {'left': I('rs'), 'op': '>', 'right': {'const': 999}}]}]}, ctx)
+check('recipe: any-block OR, switched-off block ignored',
+      bool(anyb['pass'].all()) and bool(off['pass'].all()))
+
+# store round trip
+tmp = {'name': 'zz test recipe', 'description': '', 'blocks': [{'name': 'b', 'mode': 'all',
+       'enabled': True, 'conditions': [{'left': I('close', tf='D', ago=0), 'op': '>',
+                                        'right': {'const': 1.0}}]}]}
+rc.save(tmp)
+ok = rc.clean(rc.load('zz test recipe')) == rc.clean(tmp)
+rc.delete('zz test recipe')
+check('recipe: save / load / delete round trip', ok and 'zz test recipe' not in rc.user_names())
+try:
+    rc.save({**tmp, 'name': rc.builtin_names()[0]})
+    check('recipe: cannot overwrite a built-in', False)
+except ValueError:
+    check('recipe: cannot overwrite a built-in', True)
+
+# app: default recipe on the latest run == CLI evaluation
+import run_recipe  # noqa: E402
+_r, cli_res, _ = run_recipe.run(rc.builtin_names()[0], latest['date'], latest['profile'],
+                                'qualified', verbose=False)
+n_cli = int(cli_res['pass'].sum())
+at = boot('VCP recipes')
+heads = ' '.join(x.value for x in at.subheader)
+check('VCP recipes view: default recipe count == CLI', not at.exception
+      and f'{rc.builtin_names()[0]} — {n_cli} pass' in heads, f'{n_cli}; "{heads}"')
+# edit: ±7% -> ±1% on the second block's 2nd condition -> fewer names, "(edited)"
+struct = at.session_state['rcp_struct']
+cid = struct['blocks'][1]['conds'][1]
+at.number_input(key=f'rc_{cid}_pct').set_value(1.0).run()
+heads2 = ' '.join(x.value for x in at.subheader)
+check('VCP recipes view: editing a condition re-evaluates, marked (edited)',
+      not at.exception and '(edited)' in heads2 and heads2 != heads, heads2)
+# ticker view shows the recipe check for a passing ticker
+t_pass = cli_res.index[cli_res['pass']][0]
+at = boot('Ticker', t_pass)
+md = ' '.join(m.value for m in at.markdown)
+check(f'Ticker view: recipe check says {t_pass} passes', not at.exception and 'passes' in md)
 
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

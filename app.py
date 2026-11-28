@@ -17,11 +17,14 @@ import config
 from sepa import explore as ex
 from sepa import data as sdata
 from sepa import filters as flt
+from sepa import recipe_ui as rui
+from sepa import recipes as rc
 from sepa import tradingview as tv
 
 st.set_page_config(page_title='Minervini lab', layout='wide')
 
-VIEWS = ['Qualified', 'Near misses', 'New / dropped', 'Funnel', 'Sectors', 'Ticker']
+VIEWS = ['Qualified', 'Near misses', 'New / dropped', 'VCP recipes', 'Funnel', 'Sectors',
+         'Ticker']
 
 
 # ------------------------------------------------------------ cached io ----
@@ -48,6 +51,33 @@ def _mask(profile):
 @st.cache_data
 def _ticker_frame(ticker, profile, date):
     return ex.ticker_frame(ticker, profile, date)
+
+
+@st.cache_resource(max_entries=4)
+def _recipe_matrices(date, profile, source):
+    """Price matrices for a recipe's input (qualified ≈ 7 s, universe ≈ 1 min)."""
+    r = ex.load_run(date, profile)
+    tickers = (r.index[r['qualified']] if source == 'qualified'
+               else r.index[r['status'] != 'stale']).tolist()
+    return sdata.load_matrices(tickers, verbose=False)
+
+
+@st.cache_data(max_entries=32)
+def _recipe_eval(recipe_json, date, profile, source):
+    import json
+    r = ex.load_run(date, profile)
+    ctx = rc.Context(_recipe_matrices(date, profile, source), date, r[['rs', 'market_cap']])
+    return rc.evaluate(json.loads(recipe_json), ctx)
+
+
+@st.cache_data(max_entries=64)
+def _recipe_eval_one(recipe_json, ticker, date, profile):
+    import json
+    r = ex.load_run(date, profile)
+    d = sdata.load_matrices([ticker], verbose=False)
+    if d['close'].empty:
+        return None
+    return rc.evaluate(json.loads(recipe_json), rc.Context(d, date, r[['rs', 'market_cap']]))
 
 
 # --------------------------------------------------------------- helpers ----
@@ -243,8 +273,7 @@ def filtered(df: pd.DataFrame) -> pd.DataFrame:
 
 
 st.session_state.setdefault('view', 'Qualified')
-view = st.segmented_control('View', VIEWS, key='view',
-                            label_visibility='collapsed') or 'Qualified'
+view = st.radio('View', VIEWS, key='view', horizontal=True, label_visibility='collapsed')
 
 live = run[run['status'] != 'stale']
 n_q = int(run['qualified'].sum())
@@ -311,6 +340,25 @@ def how_it_works(view: str):
             'may already have left again',
             '<b>Streak chart</b> — how long the current qualifiers have been in the template',
             filters, export]),
+        'VCP recipes': ('ℹ️ How VCP recipes work', [
+            '<b>Step 2 of the pipeline</b> — input = the Trend Template qualified list of '
+            f'{date} (or the whole universe), narrowed by the Filters panel',
+            '<b>Recipe</b> — named blocks of conditions, TrendSpider-style. A block is “All of the '
+            'following” (AND) or “Any of the following” (OR) and can be switched off; every '
+            'switched-on block must pass. A condition compares an indicator (Close, SMA, Range '
+            'High/Low = highest high / lowest low of n bars, Volume SMA, …) on daily (D) or weekly '
+            '(W, week ending Friday, current week partial) bars, N candles ago, with another '
+            'indicator or a value. “within ±x%” = |left − right| ≤ x% of right',
+            '<b>RS / Market cap</b> — RS = the lab’s RS percentile (step 1); market cap = today’s '
+            'universe file (not historical). TrendSpider’s “RP yearly vs SPX500” is a different '
+            'measure',
+            '<b>Built-in recipes</b> are read-only (<code>recipes/</code>): edit freely, then '
+            '<b>Save as</b> to keep a copy in <code>my_recipes/</code>',
+            '<b>Not a VCP detector</b> — these recipes never measure the contractions themselves; '
+            'they flag stocks for <i>you</i> to look at (notes/vcp.md). Results change a lot with '
+            'the parameters: the block counts show which block removes most names',
+            '<b>Ticker view</b> shows every condition of the current recipe with its values — why '
+            'a stock passed or not', export]),
         'Funnel': ('ℹ️ How the Funnel is built', [
             universe,
             '<b>alone</b> — tickers passing that criterion by itself; <b>cumulative</b> — passing '
@@ -341,7 +389,7 @@ def how_it_works(view: str):
 
 margin_cols = list(mlab.values())
 how_it_works(view)
-if view in ('Qualified', 'Near misses', 'New / dropped'):
+if view in ('Qualified', 'Near misses', 'New / dropped', 'VCP recipes'):
     PANEL_MASK = filter_panel(run)
 
 # ------------------------------------------------------------- 2.1 table ----
@@ -411,6 +459,97 @@ elif view == 'New / dropped':
                       labels=['new (1)', '2–5', '6–21', '22–63', '64–126', '>126'])
         st.bar_chart(bins.value_counts().sort_index())
         st.caption('Fresh qualifiers (short streak) vs stocks long in the template.')
+
+# -------------------------------------------------------- 3.B recipes ----
+elif view == 'VCP recipes':
+    all_names = rc.builtin_names() + rc.user_names()
+    if 'rcp_struct' not in st.session_state:
+        st.session_state['rcp_sel'] = all_names[0]
+        rui.load_into_state(rc.load(all_names[0]))
+    if st.session_state.get('rcp_sel') not in all_names:
+        st.session_state['rcp_sel'] = all_names[0]
+
+    def _rcp_select():
+        rui.load_into_state(rc.load(st.session_state['rcp_sel']))
+
+    def _rcp_save_as():
+        name = st.session_state.get('rcp_saveas', '').strip()
+        if not name:
+            st.session_state['rcp_flash'] = ('error', 'Type a name first.')
+            return
+        try:
+            r = rui.current()
+            r['name'] = name
+            rc.save(r)
+        except ValueError as e:
+            st.session_state['rcp_flash'] = ('error', str(e))
+            return
+        st.session_state['rcp_sel'] = name
+        rui.load_into_state(rc.load(name))
+        st.session_state['rcp_saveas'] = ''
+        st.session_state['rcp_flash'] = ('success', f'saved my_recipes/ — {name}')
+
+    def _rcp_save():
+        rc.save(rui.current())
+        st.session_state['rcp_flash'] = ('success', 'saved')
+
+    def _rcp_delete():
+        rc.delete(st.session_state['rcp_sel'])
+        st.session_state['rcp_sel'] = rc.builtin_names()[0]
+        _rcp_select()
+
+    top = st.columns([3, 1.4, 2, 1, 1, 1])
+    top[0].selectbox('Recipe', all_names, key='rcp_sel', on_change=_rcp_select,
+                     format_func=lambda n: ('🔒 ' if rc.is_builtin(n) else '') + n)
+    source = top[1].radio('Input', ['qualified', 'universe'], key='rcp_source',
+                          format_func={'qualified': 'Qualified (step 1)',
+                                       'universe': 'Whole universe (~1 min)'}.get)
+    name = st.session_state['rcp_struct']['name']
+    builtin = rc.is_builtin(name)
+    cur = rui.current()
+    saved = rc.clean(rc.load(name))
+    dirty = rc.clean(cur) != saved
+    top[2].text_input('Save as', key='rcp_saveas', placeholder='new recipe name')
+    top[3].button('Save as', on_click=_rcp_save_as, use_container_width=True)
+    top[4].button('Save', on_click=_rcp_save, disabled=builtin or not dirty,
+                  use_container_width=True, help='built-in recipes: use Save as')
+    top[5].button('Revert', on_click=_rcp_select, disabled=not dirty, use_container_width=True)
+    if not builtin:
+        st.button('Delete this recipe', on_click=_rcp_delete)
+    fl = st.session_state.pop('rcp_flash', None)
+    if fl:
+        getattr(st, fl[0])(fl[1])
+    if cur.get('description'):
+        st.caption(cur['description'])
+    with st.expander('Edit conditions' + (' — edited, not saved' if dirty else ''),
+                     expanded=dirty):
+        rui.editor('🔒 Built-in recipe: changes apply now; use “Save as” to keep them.'
+                   if builtin else '')
+
+    import json as _json
+    with st.spinner('Evaluating…'):
+        res_all = _recipe_eval(_json.dumps(rc.clean(cur), sort_keys=True), date, profile, source)
+    res = filtered(res_all)
+    st.subheader(f'{name} — {int(res["pass"].sum())} pass'
+                 + (' (edited)' if dirty else ''))
+    cnt = rc.block_counts(cur, res)
+    c1, c2 = st.columns([2, 3])
+    c1.dataframe(cnt, hide_index=True, use_container_width=True)
+    c1.caption('alone = passing that block by itself; cumulative = passing it and every '
+               'block above it.')
+    on_blocks = [i for i, b in enumerate(cur['blocks']) if b.get('enabled', True)]
+    show_near = c2.toggle('Also show tickers failing exactly one block', key='rcp_near')
+    nfail = (~res[[f'b{i}' for i in on_blocks]]).sum(axis=1) if on_blocks else 0
+    pick = res[res['pass'] | ((nfail == 1) if show_near else False)]
+    tbl = run.loc[pick.index, ['description', 'sector', 'industry', 'rs', 'close']].copy()
+    for i, b in enumerate(cur['blocks']):
+        tbl[b['name']] = pick[f'b{i}'].map({True: '✅', False: '❌'})
+    if show_near:
+        tbl.insert(0, 'result', pick['pass'].map({True: 'pass', False: 'fails 1'}))
+    tbl = tbl.rename(columns={'rs': 'RS'}).sort_values('RS', ascending=False)
+    with c2:
+        table(tbl, 'tbl_recipe', fmt=num_fmt(['RS', 'close']), height=420)
+    export_row(tbl.index[pick.loc[tbl.index, 'pass']].tolist(), name, 'ex_rcp')
 
 # ------------------------------------------------------------ 2.4 funnel ----
 elif view == 'Funnel':
@@ -492,3 +631,26 @@ elif view == 'Ticker':
                             use_container_width=True)
             st.caption('Bottom strip: each criterion per day (green = pass), '
                        'top row = criterion 8.')
+
+    # ---- the current VCP recipe, condition by condition
+    if 'rcp_struct' not in st.session_state:
+        st.session_state['rcp_sel'] = rc.builtin_names()[0]
+        rui.load_into_state(rc.load(rc.builtin_names()[0]))
+    import json as _json
+    cur = rui.current()
+    st.divider()
+    st.subheader(f'VCP recipe check — {cur["name"]}')
+    res1 = _recipe_eval_one(_json.dumps(rc.clean(cur), sort_keys=True), t, date, profile)
+    if res1 is None or t not in res1.index:
+        st.info('No price data.')
+    else:
+        exp = rc.explain(cur, res1, t)
+        ok = bool(res1.at[t, 'pass'])
+        st.markdown(('✅ **passes**' if ok else '❌ **does not pass**') +
+                    ' (change the recipe in the VCP recipes view)')
+        exp['✓'] = exp['pass'].map({True: '✅', False: '❌'})
+        exp['block'] = [f'{"✅" if bp else "❌"} {b} ({m})' for b, m, bp in
+                        zip(exp['block'], exp['mode'], exp['block pass'])]
+        st.dataframe(exp[['block', '✓', 'condition', 'left', 'right']]
+                     .style.format({'left': '{:,.4g}', 'right': '{:,.4g}'}, na_rep='—'),
+                     hide_index=True, use_container_width=True)

@@ -47,17 +47,27 @@ Views, in build order:
 - [x] **2.9 TradingView export + How-it-works** — every ticker list (Qualified, Near misses, Entered / Exited, sector list) has ⭳ TradingView .txt (flat, by industry, by sector) + CSV, format ported from dashboard-screener (`sepa/tradingview.py`); every view has an “ℹ️ How … is built” box
 
 App: `streamlit run app.py` (`sepa/explore.py` = data + figures, `app.py` = page);
-`python3 test_app.py` = AppTest smoke + data checks (25 checks, 2026-11-28 all pass).
+`python3 test_app.py` = AppTest smoke + data checks (38 checks, 2026-11-28 all pass).
 
 ### Phase 2 — ideas noted while building (not planned yet)
 - [ ] Save notes / tags per ticker (watch, reject, why)
 - [ ] Export filtered list to TradingView watchlist
 
-## Phase 3 — Beyond the qualifier (later, per ticker)
+## Phase 3 — VCP (step 2) — spec: `notes/vcp.md`
 
-- [ ] **3.1 Base / VCP** — find current base, contractions (depth sequence), volume dry-up, base length; reference images in `notes/vcp_patterns_docus/`
-- [ ] **3.2 Pivot & entry** — pivot price, distance from it
-- [ ] **3.3 Stop & risk** — stop below last contraction low, risk %, position size for a given account risk
+Recipes are awareness tools for a human check, not "the" VCP (Minervini judges by eye).
+
+- [x] **3.0 Spec** — `notes/vcp.md`: A Minervini's terms (footprint `13W 25/3 4T`), B rule recipes, C structure detector, D comparison + review
+- [x] **3.B Rule recipes** — TrendSpider-style condition builder
+  - engine `sepa/recipes.py` (blocks all/any/on-off; Close/Open/High/Low/Volume, SMA, EMA, Range High/Low, Volume SMA, RS, market cap; D/W; N ago; > ≥ < ≤ within ±%)
+  - built-ins `recipes/`: VCP Pre-Breakout (TrendSpider) = text file; (TrendSpider, video) = SMA50 / ±1%
+  - user copies `my_recipes/` (Save as); `run_recipe.py` CLI
+  - app view **VCP recipes** (editor, block counts, results, fails-one-block, export) + Ticker view recipe check
+  - 2026-11-25, qualified input: TrendSpider 54 pass, video variant 9; BOX values checked by hand
+- [ ] **3.C Structure recipe** — contraction detector: zig-zag swings, contractions + depths, volume dry-up, pivot, footprint; strict / default / loose; drawn on the chart
+- [ ] **3.D Compare + review** — one table with a column per recipe, sorted by how many flag a ticker; review marks ✅ / ❌ / 🤔 in `reviews/reviews.csv`
+- [ ] **3.2 Pivot & entry** — from 3.C
+- [ ] **3.3 Stop & risk** — stop below the last contraction low, risk %, position size
 - [ ] **3.4 Fundamentals** — EPS / sales growth + acceleration (downloadData_v1 `fin_data`)
 
 ## Phase 4 — Decide

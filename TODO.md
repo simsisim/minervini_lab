@@ -1,0 +1,57 @@
+# minervini_lab — TODO plan
+
+Goal: go from screener results to **seeing and understanding** them, following
+Minervini's process step by step. Independent of dashboard-screener (own code,
+reads the same `downloadData_v1` data); whether/how to merge back is decided at
+the end. Decisions agreed 2026-11-28:
+
+- Lab has its own qualifier (Trend Template) — small, so duplication is cheap.
+- Only link to dashboard-screener: a read-only comparison script.
+- Default profile = `minimum` (identical to dashboard); `book` = stricter option.
+- Heavy computation in a batch script → CSV; Streamlit app only reads results.
+- Charts in Plotly (interactive); logic in plain functions, app is a thin view.
+
+## Phase 1 — Qualifier (Trend Template)
+
+- [x] **1.0 Spec** — `notes/trend_template.md` (rules, formulas, margins, profiles, edge cases)
+- [ ] **1.1 Skeleton** — `config.py` (data paths relative, parameters per profile), `sepa/` package
+- [ ] **1.2 Data** — `sepa/data.py`: universe + daily bars → wide Date×ticker matrices; ragged-end report (stale tickers)
+- [ ] **1.3 Indicators** — `sepa/indicators.py`: SMA, rolling hi/lo, slope, IBD RS percentile
+- [ ] **1.4 Engine** — `sepa/qualifier.py`: per criterion value / margin / pass, for **every date**
+- [ ] **1.5 Batch** — `run_qualifier.py [--as-of DATE] [--profile minimum|book]` →
+  - `results/<date>/qualifier_latest.csv` (full detail, latest day)
+  - `results/history/qualifier_pass.parquet` (daily pass/fail + count per ticker)
+  - `results/<date>/streaks.csv` (qualified since, days in a row, new today, dropped today)
+- [ ] **1.6 Compare** — `compare_with_dashboard.py --date D`: lab vs `dashboard-screener/results/<D>/screener_results.csv`, list disagreements per criterion
+- [ ] **1.7 Tests** — small pytest set on synthetic series (each criterion pass/fail, short history, stale ticker)
+
+## Phase 2 — Qualifier analysis app (Streamlit)
+
+Views, in build order:
+
+- [ ] **2.1 Table with margins** — every qualifier, each criterion's value + distance to threshold; sort/filter (RS, sector, margin)
+- [ ] **2.2 Near misses** — 7/8 tickers, which rule fails and by how much
+- [ ] **2.3 New / dropped** — entered or left the list today (and last N days); streak length ("fresh" vs "long in Stage 2")
+- [ ] **2.4 Funnel** — universe → after each criterion → qualified; plus qualified-count over time (market-health gauge)
+- [ ] **2.5 Sectors / industries** — qualifier counts and share per group
+- [ ] **2.6 Ticker timeline** — one ticker: price + SMAs + volume chart, and a strip of which criteria passed on which day
+- [ ] **2.7 Profile switch** — minimum ↔ book, show what changes
+
+## Phase 3 — Beyond the qualifier (later, per ticker)
+
+- [ ] **3.1 Base / VCP** — find current base, contractions (depth sequence), volume dry-up, base length; reference images in `notes/vcp_patterns_docus/`
+- [ ] **3.2 Pivot & entry** — pivot price, distance from it
+- [ ] **3.3 Stop & risk** — stop below last contraction low, risk %, position size for a given account risk
+- [ ] **3.4 Fundamentals** — EPS / sales growth + acceleration (downloadData_v1 `fin_data`)
+
+## Phase 4 — Decide
+
+- [ ] Keep independent, or merge into dashboard-screener (as a tab / module)?
+
+## Notes for testing
+
+- **2026-11-28 (Sat)**: downloadData_v1 is re-downloading history. Some
+  tickers end on **Fri 2026-11-27** (half-day session after Thanksgiving),
+  others still on **Wed 2026-11-25**; Thu 2026-11-26 was a market holiday.
+  Until the download finishes, test with `--as-of 2026-11-25` or expect a
+  stale-ticker report — never forward-fill the gap.

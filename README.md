@@ -32,10 +32,9 @@ minervini_lab/
     vcp_patterns_docus/   VCP example screenshots + screen text (local only, not in git)
 ```
 
-## Open question (decide before coding)
+## Plan
 
-Screening first (find VCP candidates across the universe) or per-ticker
-explanation first (one stock, every Minervini checkpoint with charts)?
+See [TODO.md](TODO.md). Rule spec for step 1: [notes/trend_template.md](notes/trend_template.md).
 
 ## Sibling sandbox
 

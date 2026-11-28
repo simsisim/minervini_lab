@@ -321,5 +321,31 @@ if lead_h is not None and pd.Timestamp(latest['date']) in lead_h.index:
     check('Ticker view shows the recipe history strip', not at.exception
           and 'Recipe history' in [x.value for x in at.subheader])
 
+# VCP contraction detector (3.C)
+from sepa import vcp  # noqa: E402
+zz = vcp.zigzag(np.array([10, 11, 12, 11.3, 11.0, 11.6, 12.5, 12.0]),
+                np.array([10, 11, 12, 11.3, 11.0, 11.6, 12.5, 12.0]), 5.0)
+check('zig-zag: 5% swings only, last swing unconfirmed',
+      [(i, k, c) for i, _p, k, c in zz] == [(0, 'L', True), (2, 'H', True), (4, 'L', True),
+                                           (6, 'H', False)], str(zz))
+pts = [(0, 60), (60, 100), (80, 75), (100, 99), (115, 87.1), (130, 98.5), (140, 92.6),
+       (150, 97.5), (155, 96.0)]
+xx = np.arange(156)
+cc = np.interp(xx, [p[0] for p in pts], [p[1] for p in pts])
+vv = np.r_[np.full(80, 2e6), np.full(35, 1.4e6), np.full(25, 1.0e6), np.full(16, 0.6e6)]
+synth = pd.DataFrame({'Open': cc, 'High': cc * 1.005, 'Low': cc * 0.995, 'Close': cc, 'Volume': vv},
+                     index=pd.bdate_range('2025-06-02', periods=len(xx)))
+vr = vcp.detect(synth, preset='strict')
+check('VCP detector: synthetic 25/12/6 base found, footprint 19W 26/7 3T',
+      vr.found and vr.footprint == '19W 26/7 3T' and abs(vr.pivot - 98.99) < 0.01, vr.footprint)
+up_only = synth.iloc[:61]                                   # still rising: no base
+check('VCP detector: no base while price is at its high',
+      not vcp.detect(up_only, preset='loose').found)
+at = boot('Ticker', q_t)
+md = ' '.join(m.value for m in at.markdown)
+check('Ticker view: VCP detector section', not at.exception and ('VCP found' in md or 'no VCP' in md))
+at.radio(key='vcp_preset').set_value('loose').run()
+check('Ticker view: VCP preset switch', not at.exception)
+
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

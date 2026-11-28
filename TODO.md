@@ -51,7 +51,7 @@ Views, in build order:
 - [x] **2.12 Recipe history + daily routine** — `daily.py` = run_qualifier → recipe history (every saved recipe on each missing bar, on that bar's qualified list; rebuilt when a recipe is edited; default backfill 126 bars) → `results/<date>/recipes_<profile>.csv`. RS percentile history saved by run_qualifier (`results/history/rs.parquet`). App: “Flagged within the last N bars” in Qualified (k/N + last flagged columns), Recipe history strip in the Ticker view. 2026-11-25: history == live for all 4 built-ins; RS line leads price 43 today, 234 within 5 bars
 
 App: `streamlit run app.py` (`sepa/explore.py` = data + figures, `app.py` = page);
-`python3 test_app.py` = AppTest smoke + data checks (65 checks, 2026-11-28 all pass).
+`python3 test_app.py` = AppTest smoke + data checks (70 checks, 2026-11-28 all pass).
 
 ### Phase 2 — ideas noted while building (not planned yet)
 - [ ] Save notes / tags per ticker (watch, reject, why)
@@ -68,7 +68,10 @@ Recipes are awareness tools for a human check, not "the" VCP (Minervini judges b
   - user copies `my_recipes/` (Save as); `run_recipe.py` CLI
   - app view **VCP recipes** (editor, block counts, results, fails-one-block, export) + Ticker view recipe check
   - 2026-11-25, qualified input: TrendSpider 54 pass, video variant 9; BOX values checked by hand
-- [ ] **3.C Structure recipe** — contraction detector: zig-zag swings, contractions + depths, volume dry-up, pivot, footprint; strict / default / loose; drawn on the chart
+- [ ] **3.C Contraction detector** — `sepa/vcp.py`, presets `config.VCP_PRESETS`
+  - [x] stage 1: percentage zig-zag swings, best-fit base start (ceiling_tol), contractions + depths + volume, pivot, footprint `nW deep/last kT`, 9 checks; Ticker view: preset switch, checks, contractions table, chart overlay (swings, shaded base, T1 −25% …, pivot)
+  - [ ] calibrate by eye on 10–20 qualifiers (loose list 2026-11-25: VRNS, AVPT, FA, HGTY, MSGS, QNST, ROP, LLY, PAG, DXCM, JLL, WAB, ZYME …; default: EXPD)
+  - [ ] stage 2: recipe operands + category "VCP structure" + history
 - [ ] **3.D Compare + review** — one table with a column per recipe, sorted by how many flag a ticker; review marks ✅ / ❌ / 🤔 in `reviews/reviews.csv`
 - [ ] **3.2 Pivot & entry** — from 3.C
 - [ ] **3.3 Stop & risk** — stop below the last contraction low, risk %, position size

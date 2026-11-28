@@ -70,3 +70,47 @@ PROFILES = {
     },
 }
 DEFAULT_PROFILE = 'minimum'
+
+
+# ------------------------------------------- VCP contraction detector -----
+# Spec: notes/vcp.md §C. Percentage zig-zag on daily highs / lows; a
+# contraction = swing high -> following swing low, depth in %.
+VCP_PRESETS = {
+    'strict': {
+        'ceiling_tol': 1.0,     # later highs may exceed the base start by this % (right side)
+        'zz_pct': 5.0,            # swing reversal threshold, % (smaller moves are ignored)
+        'min_t': 3, 'max_t': 6,   # number of contractions
+        'min_first_depth': 12.0,  # first (deepest) contraction at least, %
+        'max_depth': 30.0,        # no contraction deeper than, %
+        'ratio': 0.75,            # each depth <= ratio x the previous one
+        'max_last_depth': 8.0,    # last contraction at most, %
+        'min_weeks': 4, 'max_weeks': 52,
+        'max_vol_ratio': 0.8,     # avg volume last contraction / first contraction
+        'max_below_pivot': 10.0,  # close at most this % below the pivot
+    },
+    'default': {
+        'ceiling_tol': 2.0,     # later highs may exceed the base start by this % (right side)
+        'zz_pct': 4.0,
+        'min_t': 2, 'max_t': 6,
+        'min_first_depth': 10.0,
+        'max_depth': 35.0,
+        'ratio': 0.9,
+        'max_last_depth': 10.0,
+        'min_weeks': 3, 'max_weeks': 65,
+        'max_vol_ratio': 1.0,
+        'max_below_pivot': 15.0,
+    },
+    'loose': {
+        'ceiling_tol': 3.0,     # later highs may exceed the base start by this % (right side)
+        'zz_pct': 3.0,
+        'min_t': 2, 'max_t': 8,
+        'min_first_depth': 8.0,
+        'max_depth': 50.0,
+        'ratio': 1.1,
+        'max_last_depth': 15.0,
+        'min_weeks': 2, 'max_weeks': 65,
+        'max_vol_ratio': 99.0,    # no volume test
+        'max_below_pivot': 20.0,
+    },
+}
+VCP_DEFAULT_PRESET = 'default'

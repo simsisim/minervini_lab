@@ -150,7 +150,26 @@ in the VCP recipes view.
 
 ---
 
-## C. Structure recipe — contraction detector (next, after B)
+## C. Structure recipe — contraction detector (stage 1 built: `sepa/vcp.py`)
+
+Stage 1 (2026-11-28): detector + chart overlay + checks in the Ticker view,
+presets strict / default / loose in `config.VCP_PRESETS`. Decisions while
+building:
+- **Base start = best fit.** Every confirmed swing high that later highs do
+  not exceed by more than `ceiling_tol` % is one reading of the chart; keep
+  the one passing every check (longest base), else the one passing the most
+  checks. "Oldest allowed high" pulled the end of the prior advance into the
+  base; "most recent" reset the base on every new high.
+- A stock at a fresh 52-week high has no base (e.g. TGTX on 11-25: high on
+  11-24 → just left its base).
+- First run, 449 qualifiers on 2026-11-25: strict 0 · default 1 (EXPD
+  `3W 11/5 2T`) · loose 26 — after the mid-November dip most bases are short
+  (2–3 weeks) and shallow (first pullback 8–12%). Calibration by eye next.
+
+Stage 2: recipe operands (contractions, last depth, distance to pivot, found)
+in their own category "VCP structure" + history. Stage 3 = 3.2 pivot & entry.
+
+### Original design
 
 Goal: find the actual contractions and compute the footprint.
 

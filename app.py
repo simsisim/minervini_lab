@@ -22,6 +22,7 @@ from sepa import recipe_history as rh
 from sepa import recipes as rc
 from sepa import rsline
 from sepa import tradingview as tv
+from sepa import vcp as svcp
 
 st.set_page_config(page_title='Minervini lab', layout='wide')
 
@@ -29,7 +30,7 @@ st.set_page_config(page_title='Minervini lab', layout='wide')
 # (e.g. the filter panel or the recipe editor while the Ticker view is open).
 # Re-assigning the keys at the top of every run keeps them (documented
 # workaround), so switching views never loses filters or recipe edits.
-_PERSIST = ('rc_', 'rb_', 'sel_', 'f_', 'custslider_', 'rcp_', 'rs_bench', 'qp_')
+_PERSIST = ('rc_', 'rb_', 'sel_', 'f_', 'custslider_', 'rcp_', 'rs_bench', 'qp_', 'vcp_')
 _NOT_SETTABLE = ('_del', '_add', '_clear')  # buttons: cannot be set via session state
 for _k in list(st.session_state.keys()):
     if (str(_k).startswith(_PERSIST) and not str(_k).endswith(_NOT_SETTABLE)
@@ -534,7 +535,14 @@ def how_it_works(view: str):
             'close)',
             '<b>Bottom strip</b> — each criterion per day from the history file (green = pass), '
             'top row = criterion 8: shows when the stock entered the template and what it failed '
-            'before']),
+            'before',
+            '<b>VCP detector</b> — swings from a percentage zig-zag (moves smaller than the '
+            'preset’s % are ignored); every swing high that later highs do not clearly exceed is '
+            'one possible base start, and the reading that fits best is shown. Contractions = '
+            'swing high → next swing low (orange, T1 −25% …), pivot = high of the last '
+            'contraction (dashed), base = shaded. Footprint as Minervini writes it: weeks, '
+            'deepest/last %, number of contractions. A translation of his description into '
+            'rules — check it against the chart']),
     }
     title, lines = texts[view]
     how_built(title, lines)
@@ -821,6 +829,22 @@ elif view == 'Ticker':
                     f'52w highs in the last 63 bars: {sm["new_highs_63"]}'
                     + (f' · last “RS leads price”: {sm["last_lead"]:%Y-%m-%d}'
                        if sm['last_lead'] is not None else ''))
+        st.divider()
+        st.session_state.setdefault('vcp_preset', config.VCP_DEFAULT_PRESET)
+        vpreset = st.radio('VCP detector', list(config.VCP_PRESETS), key='vcp_preset',
+                           horizontal=True, help='notes/vcp.md §C — zig-zag swings, contractions, '
+                                                 'pivot. Presets in config.VCP_PRESETS.')
+        vres = svcp.detect(df, date, vpreset) if df is not None else None
+        if vres is not None:
+            pp = config.VCP_PRESETS[vpreset]
+            st.markdown(('✅ **VCP found**' if vres.found else '❌ **no VCP**')
+                        + f' · footprint **{vres.footprint}**'
+                        + (f' · pivot **{vres.pivot:.2f}** ({vres.pct_to_pivot:+.1f}%)'
+                           if vres.pivot else '')
+                        + f'  \nswings: zig-zag {pp["zz_pct"]:g}%')
+            ck = pd.DataFrame(vres.checks, columns=['check', 'ok', 'value'])
+            ck.insert(0, '✓', ck.pop('ok').map({True: '✅', False: '❌'}))
+            st.dataframe(ck, hide_index=True, use_container_width=True)
     with c2:
         bars = st.radio('Range', [126, 252, 504, 1000], index=1, horizontal=True,
                         format_func=lambda b: {126: '6m', 252: '1y', 504: '2y', 1000: '4y'}[b])
@@ -828,8 +852,13 @@ elif view == 'Ticker':
             st.warning('No price file.')
         else:
             mcol = mask[t].loc[:pd.Timestamp(date)] if mask is not None and t in mask else None
-            st.plotly_chart(ex.ticker_figure(df, t, profile, mcol, bars, rsf, bench_name, bdf),
-                            use_container_width=True)
+            st.plotly_chart(ex.ticker_figure(df, t, profile, mcol, bars, rsf, bench_name, bdf,
+                                             vres), use_container_width=True)
+            if vres is not None and vres.contractions:
+                cf = svcp.contractions_frame(vres)
+                st.dataframe(cf.style.format({'high': '{:.2f}', 'low': '{:.2f}', 'depth %': '{:.1f}',
+                                              'avg volume': '{:,.0f}'}),
+                             hide_index=True, use_container_width=True)
             st.caption(f'Top: {bench_name} with its 50 / 200-day averages (dotted). '
                        'RS line = close ÷ benchmark, rescaled to 100 at the left edge. '
                        'Big blue dots: RS line at a 52-week high while the price is not '

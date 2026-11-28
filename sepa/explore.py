@@ -174,7 +174,8 @@ def checklist(row: pd.Series, profile: str) -> pd.DataFrame:
 
 def ticker_figure(df: pd.DataFrame, ticker: str, profile: str, mask_col: pd.Series | None,
                   bars: int = 252, rsf: pd.DataFrame | None = None,
-                  bench_name: str = 'S&P 500', bench: pd.DataFrame | None = None) -> go.Figure:
+                  bench_name: str = 'S&P 500', bench: pd.DataFrame | None = None,
+                  vcp_res=None) -> go.Figure:
     """Benchmark panel (if `bench`), candles + MA50/150/200 + threshold lines,
     RS line (if `rsf`), volume, and a strip showing which criteria passed on
     which day."""
@@ -233,6 +234,8 @@ def ticker_figure(df: pd.DataFrame, ticker: str, profile: str, mask_col: pd.Seri
                                  marker=dict(color=BLUE, size=9, line=dict(color='white', width=1))),
                       row['rs'], 1)
         fig.update_yaxes(title_text='RS line', row=row['rs'], col=1, tickfont_size=9)
+    if vcp_res is not None and vcp_res.pivots:
+        _vcp_overlay(fig, vcp_res, d.index[0], pr)
     vol_color = np.where(d['Close'] >= d['Open'], GREEN, RED)
     fig.add_trace(go.Bar(x=d.index, y=d['Volume'], marker_color=vol_color, name='Volume',
                          showlegend=False), row['vol'], 1)
@@ -283,3 +286,31 @@ def recipe_history_figure(h: pd.DataFrame, bars: int = 126) -> go.Figure:
     fig.update_layout(height=60 + 34 * len(z), margin=dict(l=10, r=10, t=10, b=10),
                       yaxis=dict(autorange='reversed', tickfont_size=10))
     return fig
+
+
+ORANGE = '#ef6c00'
+
+
+def _vcp_overlay(fig: go.Figure, r, x0, row: int):
+    """Zig-zag swings, the base, each contraction with its depth, the pivot."""
+    pv = [p for p in r.pivots if p.date >= x0]
+    if pv:
+        fig.add_trace(go.Scatter(x=[p.date for p in pv], y=[p.price for p in pv], mode='lines',
+                                 name='zig-zag swings', line=dict(color='#9e9e9e', width=1)), row, 1)
+    if r.base_start is None:
+        return
+    end = r.pivots[-1].date if r.pivots else None
+    fig.add_vrect(x0=r.base_start.date, x1=end, fillcolor=ORANGE, opacity=0.06, line_width=0,
+                  row=row, col=1)
+    for k, c in enumerate(r.contractions, 1):
+        fig.add_trace(go.Scatter(
+            x=[c.high.date, c.low.date], y=[c.high.price, c.low.price], mode='lines+markers',
+            line=dict(color=ORANGE, width=2), marker=dict(size=5), showlegend=(k == 1),
+            name='contractions', hovertemplate=f'T{k}: -{c.depth:.1f}%<extra></extra>'), row, 1)
+        fig.add_annotation(x=c.low.date, y=c.low.price, text=f'T{k} −{c.depth:.0f}%',
+                           showarrow=False, yshift=-12, font=dict(size=10, color=ORANGE),
+                           row=row, col=1)
+    if r.pivot:
+        fig.add_hline(y=r.pivot, line=dict(color=ORANGE, width=1.2, dash='dash'), row=row, col=1,
+                      annotation_text=f'pivot {r.pivot:.2f}', annotation_position='top right',
+                      annotation_font=dict(size=10, color=ORANGE))

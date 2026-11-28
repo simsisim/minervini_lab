@@ -23,6 +23,17 @@ from sepa import tradingview as tv
 
 st.set_page_config(page_title='Minervini lab', layout='wide')
 
+# Widget state is deleted by Streamlit in any run where the widget is not drawn
+# (e.g. the filter panel or the recipe editor while the Ticker view is open).
+# Re-assigning the keys at the top of every run keeps them (documented
+# workaround), so switching views never loses filters or recipe edits.
+_PERSIST = ('rc_', 'rb_', 'sel_', 'f_', 'custslider_', 'rcp_')
+_NOT_SETTABLE = ('_del', '_add')            # buttons: cannot be set via session state
+for _k in list(st.session_state.keys()):
+    if (str(_k).startswith(_PERSIST) and not str(_k).endswith(_NOT_SETTABLE)
+            and _k != 'rcp_add_block'):
+        st.session_state[_k] = st.session_state[_k]
+
 VIEWS = ['Qualified', 'Near misses', 'New / dropped', 'VCP recipes', 'Funnel', 'Sectors',
          'Ticker']
 
@@ -202,7 +213,8 @@ def _thresh_widget(key: str):
     options = [lbl for lbl, _rng in flt.THRESHOLD_FAMILIES[fam]] + ['Custom…']
     if st.selectbox(label, options, key=f'sel_{key}') == 'Custom…':
         lo, hi, step = flt.CUSTOM_RANGE[fam]
-        st.slider(f'{label} range', lo, hi, (lo, hi), step=step, key=f'custslider_{key}')
+        st.session_state.setdefault(f'custslider_{key}', (lo, hi))
+        st.slider(f'{label} range', lo, hi, step=step, key=f'custslider_{key}')
 
 
 def _selections() -> dict:

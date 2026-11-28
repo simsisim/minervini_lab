@@ -47,7 +47,7 @@ Views, in build order:
 - [x] **2.9 TradingView export + How-it-works** — every ticker list (Qualified, Near misses, Entered / Exited, sector list) has ⭳ TradingView .txt (flat, by industry, by sector) + CSV, format ported from dashboard-screener (`sepa/tradingview.py`); every view has an “ℹ️ How … is built” box
 
 App: `streamlit run app.py` (`sepa/explore.py` = data + figures, `app.py` = page);
-`python3 test_app.py` = AppTest smoke + data checks (38 checks, 2026-11-28 all pass).
+`python3 test_app.py` = AppTest smoke + data checks (42 checks, 2026-11-28 all pass).
 
 ### Phase 2 — ideas noted while building (not planned yet)
 - [ ] Save notes / tags per ticker (watch, reject, why)

@@ -181,5 +181,28 @@ at = boot('Ticker', t_pass)
 md = ' '.join(m.value for m in at.markdown)
 check(f'Ticker view: recipe check says {t_pass} passes', not at.exception and 'passes' in md)
 
+# switching views back and forth keeps filters and recipe edits (2026-11-28 bug:
+# KeyError rc_<id>_lind after Ticker -> VCP recipes)
+at = boot('VCP recipes')
+at.selectbox(key='sel_price').set_value('> $10').run()
+cid = at.session_state['rcp_struct']['blocks'][1]['conds'][1]
+at.number_input(key=f'rc_{cid}_pct').set_value(3.0).run()
+h1 = [x.value for x in at.subheader][0]
+errs = []
+for v in ['Ticker', 'Funnel', 'Sectors', 'VCP recipes', 'Ticker', 'Qualified', 'VCP recipes']:
+    at.radio(key='view').set_value(v).run()
+    errs += [f'{v}: {e.message[:60]}' for e in at.exception]
+check('view switching: no errors', not errs, '; '.join(errs))
+check('view switching: price filter kept', at.session_state['sel_price'] == '> $10')
+check('view switching: recipe edit kept', at.session_state[f'rc_{cid}_pct'] == 3.0
+      and [x.value for x in at.subheader][0] == h1, h1)
+at = boot('Qualified')
+at.selectbox(key='sel_rsi14').set_value('Custom…').run()
+at.slider(key='custslider_rsi14').set_value((50.0, 60.0)).run()
+at.radio(key='view').set_value('Funnel').run()
+at.radio(key='view').set_value('Qualified').run()
+check('custom range slider survives a view switch',
+      not at.exception and tuple(at.session_state['custslider_rsi14']) == (50.0, 60.0))
+
 print(f'\n{sum(results)}/{len(results)} passed')
 sys.exit(0 if all(results) else 1)

@@ -81,6 +81,15 @@ Recipes are awareness tools for a human check, not "the" VCP (Minervini judges b
 - [ ] **3.3 Stop & risk** — stop below the last contraction low, risk %, position size
 - [ ] **3.4 Fundamentals** — EPS / sales growth + acceleration (downloadData_v1 `fin_data`)
 
+## Next up (agreed 2026-11-28)
+
+- [ ] **Run `python3 daily.py`** once downloadData_v1 has finished (last bar 2026-11-27) — adds 11-27 to the qualifier and every recipe history
+- [ ] **3.2 Near pivot / broke out today** — two daily lists as "VCP structure" recipes: base detected, close within ~3% below the pivot; and close above the previous bar's pivot on ≥ 1.4× 50-day volume. Acceptance test: TGTX near pivot 11-20 / 11-23, broke out 11-24
+- [ ] **More calibration cases** — user collects Minervini's posted buys (ticker, date, buy point) → `notes/calibration.csv`, check with `calibrate.py`
+- [ ] **Review the tight_flag list by eye** (2026-11-25: IBEX, CAH, R, ROP, USFD, SKY, V, MA, …) — which are real flags?
+  - [ ] if large caps like V / MA / LLY / ABBV / PRU look wrong: tighten "strong move in" (require the ≥ 20% gain, or ≥ 2× volume)
+- [ ] Then: 3.3 stop & risk, 3.D review marks, editable detector settings
+
 ## Phase 4 — Decide
 
 - [ ] Keep independent, or merge into dashboard-screener (as a tab / module)?

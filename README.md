@@ -42,6 +42,11 @@ python3 run_qualifier.py --limit 150           # quick smoke test (RS ranks only
 ```
 Output in `results/` (not in git).
 
+```bash
+streamlit run app.py      # explorer: Qualified · Near misses · New/dropped · Funnel · Sectors · Ticker
+python3 test_app.py       # app smoke + data checks
+```
+
 ## Plan
 
 See [TODO.md](TODO.md). Rule spec for step 1: [notes/trend_template.md](notes/trend_template.md).

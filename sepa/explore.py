@@ -1,0 +1,230 @@
+"""
+Read-side helpers for the app: load batch results, derive the analysis
+tables, build Plotly figures. No Streamlit import (testable on its own).
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import config  # noqa: E402
+from sepa import data, indicators as ind, qualifier as q  # noqa: E402
+
+GREEN, RED, GREY = '#2e9e5b', '#d0453d', '#bdbdbd'
+
+
+# ---------------------------------------------------------------- runs ----
+def available_runs(results_dir: Path = config.RESULTS_DIR) -> pd.DataFrame:
+    """(date, profile, path) for every results/<date>/qualifier_<profile>.csv."""
+    rows = []
+    if results_dir.exists():
+        for d in results_dir.iterdir():
+            if not (d.is_dir() and re.fullmatch(r'\d{4}-\d{2}-\d{2}', d.name)):
+                continue
+            for f in d.glob('qualifier_*.csv'):
+                rows.append({'date': d.name, 'profile': f.stem.removeprefix('qualifier_'), 'path': f})
+    return pd.DataFrame(rows, columns=['date', 'profile', 'path']).sort_values(
+        'date', ascending=False, ignore_index=True)
+
+
+def load_run(date: str, profile: str, results_dir: Path = config.RESULTS_DIR) -> pd.DataFrame:
+    df = pd.read_csv(results_dir / date / f'qualifier_{profile}.csv', index_col='ticker',
+                     parse_dates=['qualified_since', 'last_bar'])
+    for c in ('new', 'dropped'):
+        df[c] = df[c].fillna(False).astype(bool)
+    return df
+
+
+def load_funnel(date: str, profile: str, results_dir: Path = config.RESULTS_DIR) -> pd.DataFrame:
+    return pd.read_csv(results_dir / date / f'funnel_{profile}.csv')
+
+
+def load_mask(profile: str, results_dir: Path = config.RESULTS_DIR) -> pd.DataFrame | None:
+    f = results_dir / 'history' / f'mask_{profile}.parquet'
+    return pd.read_parquet(f) if f.exists() else None
+
+
+# -------------------------------------------------------------- labels ----
+def criterion_labels(profile: str) -> dict:
+    """Human labels per criterion with the profile's thresholds filled in."""
+    p = config.PROFILES[profile]
+    seg = (f'{p["slope_window"]} bars' if p['slope_segments'] == 1 else
+           f'{p["slope_window"]} bars, each {p["slope_window"] // p["slope_segments"]}-bar part')
+    return {
+        1: 'Close > MA150 & MA200',
+        2: 'MA150 > MA200',
+        3: f'MA200 rising ({seg})',
+        4: 'MA50 > MA150 & MA200',
+        5: 'Close > MA50',
+        6: f'Close ≥ {p["above_52w_low"]:.2f}× 52w low',
+        7: f'Within {round((1 - p["from_52w_high"]) * 100)}% of 52w high',
+        8: f'RS ≥ {p["min_rs"]}',
+    }
+
+
+def margin_labels(profile: str) -> dict:
+    p = config.PROFILES[profile]
+    return {
+        'm1': 'C vs MA150/200 %', 'm2': 'MA150 vs MA200 %', 'm3': 'MA200 slope %',
+        'm4': 'MA50 vs MA150/200 %', 'm5': 'C vs MA50 %',
+        'm6': f'vs {p["above_52w_low"]:.2f}×low %', 'm7': f'vs {p["from_52w_high"]:.2f}×high %',
+        'm8': f'RS − {p["min_rs"]}',
+    }
+
+
+# ------------------------------------------------------------ analysis ----
+def near_misses(run: pd.DataFrame, profile: str) -> pd.DataFrame:
+    """Tickers at 7/8 with the failing criterion and how far it is from passing."""
+    labels = criterion_labels(profile)
+    nm = run[(run['count'] == len(q.CRITERIA) - 1) & (run['status'] == 'ok')].copy()
+    k = nm['failing'].astype(str).str.split(',').str[0].astype(int)
+    nm['fails'] = k.map(labels)
+    nm['fail_margin'] = [nm.at[t, f'm{i}'] for t, i in zip(nm.index, k)]
+    return nm.sort_values('fail_margin', ascending=False)
+
+
+def events(mask: pd.DataFrame, date, days: int) -> pd.DataFrame:
+    """Entered / exited the qualified list on each of the last `days` bars up
+    to `date`. Each ticker is compared with its own previous bar (a ticker
+    with no bar that day produces no event)."""
+    m = mask.loc[:pd.Timestamp(date)]
+    qual = (m == q.ALL_PASS).astype('float').where(m.notna())
+    prev = qual.ffill().shift(1)
+    window = qual.index[-days:]
+    cur, prv = qual.loc[window], prev.loc[window]
+    rows = []
+    for kind, cond in (('entered', (cur == 1) & (prv == 0)), ('exited', (cur == 0) & (prv == 1))):
+        s = cond.stack()
+        for (d, t) in s[s].index:
+            rows.append({'date': d, 'ticker': t, 'event': kind})
+    return pd.DataFrame(rows, columns=['date', 'ticker', 'event']).sort_values(
+        ['date', 'event', 'ticker'], ascending=[False, True, True], ignore_index=True)
+
+
+def qualified_over_time(mask: pd.DataFrame) -> pd.DataFrame:
+    live = mask.notna().sum(axis=1)
+    n = (mask == q.ALL_PASS).sum(axis=1)
+    out = pd.DataFrame({'qualified': n, 'with_bar': live})
+    out['share_%'] = out['qualified'] / out['with_bar'] * 100
+    return out[out['with_bar'] > 0]
+
+
+def criterion_pass_over_time(mask: pd.DataFrame, profile: str) -> pd.DataFrame:
+    """% of tickers (with a bar) passing each criterion, per date."""
+    labels = criterion_labels(profile)
+    live = mask.notna().sum(axis=1)
+    m = mask.astype('float')
+    cols = {}
+    for k, name in labels.items():
+        bit = ((m // (1 << (k - 1))) % 2)
+        cols[f'{k}. {name}'] = bit.sum(axis=1) / live * 100
+    return pd.DataFrame(cols)[live > 0]
+
+
+def by_group(run: pd.DataFrame, col: str) -> pd.DataFrame:
+    """Qualified count and share per sector/industry (tickers with a bar only)."""
+    live = run[run['status'] != 'stale']
+    g = live.groupby(live[col].fillna('—'))
+    out = pd.DataFrame({'tickers': g.size(), 'qualified': g['qualified'].sum(),
+                        'near_miss_7of8': g['count'].apply(lambda s: int((s == 7).sum())),
+                        'median_rs_qualified': g.apply(
+                            lambda d: d.loc[d['qualified'], 'rs'].median(), include_groups=False)})
+    out['share_%'] = out['qualified'] / out['tickers'] * 100
+    return out.sort_values(['qualified', 'share_%'], ascending=False)
+
+
+# ------------------------------------------------------------- ticker -----
+def ticker_frame(ticker: str, profile: str, date=None) -> pd.DataFrame | None:
+    """One ticker's OHLCV + the template's lines, up to `date`."""
+    df = data.load_daily(ticker)
+    if df is None or df.empty:
+        return None
+    if date is not None:
+        df = df.loc[:pd.Timestamp(date)]
+    p = config.PROFILES[profile]
+    c = df[['Close']]
+    df['sma50'] = ind.sma(c, p['sma_short'])['Close']
+    df['sma150'] = ind.sma(c, p['sma_med'])['Close']
+    df['sma200'] = ind.sma(c, p['sma_long'])['Close']
+    df['low52'] = ind.rolling_low(c)['Close']
+    df['high52'] = ind.rolling_high(c)['Close']
+    return df
+
+
+def checklist(row: pd.Series, profile: str) -> pd.DataFrame:
+    """The 8 criteria for one ticker: label, value, margin, pass."""
+    labels = criterion_labels(profile)
+    vcols = {1: 'v1_close_vs_ma150_200', 2: 'v2_ma150_vs_ma200', 3: 'v3_ma200_slope',
+             4: 'v4_ma50_vs_ma150_200', 5: 'v5_close_vs_ma50', 6: 'v6_above_52w_low',
+             7: 'v7_from_52w_high', 8: 'v8_rs'}
+    units = {8: 'pts'}
+    return pd.DataFrame([{
+        '#': k, 'criterion': labels[k],
+        'value': row.get(vcols[k]), 'unit': units.get(k, '%'),
+        'margin': row.get(f'm{k}'), 'pass': bool(row.get(f'c{k}')),
+    } for k in labels])
+
+
+def ticker_figure(df: pd.DataFrame, ticker: str, profile: str, mask_col: pd.Series | None,
+                  bars: int = 252) -> go.Figure:
+    """Candles + MA50/150/200 + threshold lines, volume, and a strip showing
+    which criteria passed on which day."""
+    p = config.PROFILES[profile]
+    d = df.iloc[-bars:]
+    has_strip = mask_col is not None and mask_col.notna().any()
+    rows, heights = (3, [0.62, 0.16, 0.22]) if has_strip else (2, [0.78, 0.22])
+    fig = make_subplots(rows=rows, cols=1, shared_xaxes=True, vertical_spacing=0.03,
+                        row_heights=heights)
+    fig.add_trace(go.Candlestick(x=d.index, open=d['Open'], high=d['High'], low=d['Low'],
+                                 close=d['Close'], name=ticker, showlegend=False), 1, 1)
+    for col, color, name in (('sma50', '#1f77b4', 'MA50'), ('sma150', '#ff7f0e', 'MA150'),
+                             ('sma200', '#7f3fbf', 'MA200')):
+        fig.add_trace(go.Scatter(x=d.index, y=d[col], name=name, line=dict(color=color, width=1.4)), 1, 1)
+    last = d.iloc[-1]
+    for y, name in ((last['high52'] * p['from_52w_high'], f'{p["from_52w_high"]:.2f}× 52w high (crit. 7)'),
+                    (last['low52'] * p['above_52w_low'], f'{p["above_52w_low"]:.2f}× 52w low (crit. 6)')):
+        if pd.notna(y):
+            fig.add_hline(y=y, line=dict(dash='dot', width=1, color=GREY), row=1, col=1,
+                          annotation_text=name, annotation_position='top left',
+                          annotation_font_size=10)
+    vol_color = np.where(d['Close'] >= d['Open'], GREEN, RED)
+    fig.add_trace(go.Bar(x=d.index, y=d['Volume'], marker_color=vol_color, name='Volume',
+                         showlegend=False), 2, 1)
+    if has_strip:
+        m = mask_col.reindex(d.index).astype('float')
+        labels = criterion_labels(profile)
+        z, text = [], []
+        for k in sorted(labels, reverse=True):
+            bit = ((m // (1 << (k - 1))) % 2)
+            z.append(bit.to_numpy())
+            text.append([labels[k]] * len(m))
+        fig.add_trace(go.Heatmap(
+            x=d.index, y=[str(k) for k in sorted(labels, reverse=True)], z=z,
+            customdata=np.array(text), zmin=0, zmax=1,
+            colorscale=[[0, RED], [1, GREEN]], showscale=False, xgap=0, ygap=1,
+            hovertemplate='%{x|%Y-%m-%d}<br>%{customdata}: %{z}<extra></extra>'), 3, 1)
+        fig.update_yaxes(title_text='criteria', row=3, col=1, tickfont_size=9)
+    fig.update_xaxes(rangebreaks=[dict(bounds=['sat', 'mon'])], rangeslider_visible=False)
+    fig.update_layout(height=720, margin=dict(l=10, r=10, t=30, b=10),
+                      legend=dict(orientation='h', y=1.02, x=0), hovermode='x unified')
+    return fig
+
+
+def qualified_figure(qot: pd.DataFrame) -> go.Figure:
+    fig = make_subplots(specs=[[{'secondary_y': True}]])
+    fig.add_trace(go.Scatter(x=qot.index, y=qot['qualified'], name='qualified (count)',
+                             line=dict(color=GREEN)), secondary_y=False)
+    fig.add_trace(go.Scatter(x=qot.index, y=qot['share_%'], name='% of universe',
+                             line=dict(color=GREY, width=1)), secondary_y=True)
+    fig.update_layout(height=360, margin=dict(l=10, r=10, t=30, b=10),
+                      legend=dict(orientation='h', y=1.08, x=0), hovermode='x unified')
+    fig.update_yaxes(title_text='count', secondary_y=False)
+    fig.update_yaxes(title_text='%', secondary_y=True)
+    return fig

@@ -5,6 +5,7 @@ Run the Trend Template qualifier over the whole universe.
     python3 run_qualifier.py --as-of 2026-11-25
     python3 run_qualifier.py --profile book
     python3 run_qualifier.py --limit 200              # quick test (RS only ranks those 200!)
+                                                      # -> written under results/_test/
 
 Writes (results/ is git-ignored):
     results/<date>/qualifier_<profile>.csv      one row per ticker: values, margins,
@@ -69,8 +70,9 @@ def main(argv=None):
     out = out[front + [c for c in out.columns if c not in front]]
     out = out.sort_values(['qualified', 'count', 'rs'], ascending=False)
 
-    day_dir = config.RESULTS_DIR / f'{date:%Y-%m-%d}'
-    hist_dir = config.RESULTS_DIR / 'history'
+    base = config.RESULTS_DIR / '_test' if args.limit else config.RESULTS_DIR
+    day_dir = base / f'{date:%Y-%m-%d}'
+    hist_dir = base / 'history'
     day_dir.mkdir(parents=True, exist_ok=True)
     hist_dir.mkdir(parents=True, exist_ok=True)
     f_det = day_dir / f'qualifier_{args.profile}.csv'

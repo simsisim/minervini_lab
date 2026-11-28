@@ -34,13 +34,21 @@ the end. Decisions agreed 2026-11-28:
 
 Views, in build order:
 
-- [ ] **2.1 Table with margins** — every qualifier, each criterion's value + distance to threshold; sort/filter (RS, sector, margin)
-- [ ] **2.2 Near misses** — 7/8 tickers, which rule fails and by how much
-- [ ] **2.3 New / dropped** — entered or left the list today (and last N days); streak length ("fresh" vs "long in Stage 2")
-- [ ] **2.4 Funnel** — universe → after each criterion → qualified; plus qualified-count over time (market-health gauge)
-- [ ] **2.5 Sectors / industries** — qualifier counts and share per group
-- [ ] **2.6 Ticker timeline** — one ticker: price + SMAs + volume chart, and a strip of which criteria passed on which day
+- [x] **2.1 Table with margins** — every qualifier, each criterion's value + distance to threshold; sort/filter (RS, sector, margin)
+- [x] **2.2 Near misses** — 7/8 tickers, which rule fails and by how much
+- [x] **2.3 New / dropped** — entered or left the list today (and last N days); streak length ("fresh" vs "long in Stage 2")
+- [x] **2.4 Funnel** — universe → after each criterion → qualified; plus qualified-count over time (market-health gauge)
+- [x] **2.5 Sectors / industries** — qualifier counts and share per group
+- [x] **2.6 Ticker timeline** — one ticker: price + SMAs + volume chart, and a strip of which criteria passed on which day
 - [ ] **2.7 Profile switch** — minimum ↔ book, show what changes
+  - sidebar profile picker exists (lists profiles that have a run); missing: a diff view (who qualifies under one profile but not the other)
+
+App: `streamlit run app.py` (`sepa/explore.py` = data + figures, `app.py` = page);
+`python3 test_app.py` = AppTest smoke + data checks (13 checks, 2026-11-28 all pass).
+
+### Phase 2 — ideas noted while building (not planned yet)
+- [ ] Save notes / tags per ticker (watch, reject, why)
+- [ ] Export filtered list to TradingView watchlist
 
 ## Phase 3 — Beyond the qualifier (later, per ticker)
 
